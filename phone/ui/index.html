@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>OSaka</title>
+<style>
+@font-face { font-family: "Bricolage"; src: url("font.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
+:root { --ink: #f1ece3; --soft: rgba(241, 236, 227, 0.6); --faint: rgba(241, 236, 227, 0.32); --key: #17181c; --down: #2a2c32; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { min-height: 100%; background: #000; color: var(--ink); font-family: "Bricolage", system-ui, sans-serif; }
+body { padding: 26px 20px 28px; user-select: none; -webkit-user-select: none; }
+h1 { font-size: 40px; font-weight: 250; letter-spacing: -0.03em; }
+h2 { font-size: 24px; font-weight: 400; letter-spacing: -0.01em; margin-bottom: 8px; }
+h3 { font-size: 13px; font-weight: 500; color: var(--faint); margin: 26px 4px 10px; }
+p { font-size: 16px; line-height: 1.45; color: var(--soft); }
+.lead { margin: 8px 0 4px; min-height: 46px; }
+button { font: inherit; color: inherit; border: 0; width: 100%; text-align: left; background: var(--key); border-radius: 20px; padding: 18px 20px; margin-bottom: 10px; transition: background 0.12s, transform 0.12s; }
+button:active { background: var(--down); transform: scale(0.985); }
+button b { display: block; font-size: 18px; font-weight: 500; }
+button span { display: block; font-size: 14px; color: var(--soft); margin-top: 3px; }
+button.go { background: var(--ink); color: #0d0d0f; text-align: center; font-size: 18px; font-weight: 600; margin-top: 14px; }
+button.go:disabled { opacity: 0.35; }
+button.quiet { background: none; text-align: center; color: var(--soft); font-size: 15px; padding: 14px; }
+input { width: 100%; height: 60px; border-radius: 18px; border: 0; background: var(--key); color: var(--ink); font: inherit; font-size: 24px; letter-spacing: 0.2em; text-align: center; outline: none; margin-top: 16px; user-select: text; -webkit-user-select: text; }
+input.plain { font-size: 18px; letter-spacing: 0; }
+#log { margin-top: 18px; font-size: 15px; line-height: 1.5; color: var(--soft); }
+#log div:last-child { color: var(--ink); }
+.bar { height: 3px; border-radius: 3px; background: var(--key); overflow: hidden; margin: 18px 0; }
+.bar i { display: block; width: 35%; height: 100%; background: var(--ink); border-radius: 3px; animation: run 1.3s ease-in-out infinite alternate; }
+@keyframes run { from { transform: translateX(-20%); } to { transform: translateX(210%); } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>OSaka</h1>
+
+<div id="home">
+  <p class="lead" id="note"></p>
+  <div id="mine"></div>
+  <div id="bar" class="bar"><i></i></div>
+  <div id="near"></div>
+  <button class="quiet" id="again" hidden>Look again</button>
+  <p id="build" style="font-size:12px;color:var(--faint);text-align:center;margin-top:8px"></p>
+  <div id="manual" hidden>
+    <h3>TV not listed</h3>
+    <input id="ip" class="plain" inputmode="decimal" placeholder="TV address, like 192.168.1.50" autocomplete="off">
+    <button class="go" id="ipGo">Continue</button>
+  </div>
+</div>
+
+<div id="lg" hidden>
+  <h2>Install on this LG</h2>
+  <p>On the TV, open the Developer Mode app and turn Key Server on. It shows a passphrase of 6 characters. Type it here.</p>
+  <input id="pass" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false">
+  <button class="go" id="lgGo" disabled>Install OSaka</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="android" hidden>
+  <h2>Install on this Android TV</h2>
+  <p>Do this once on the TV, then install. When the TV asks, choose "Always allow".</p>
+  <p style="margin-top:12px">1. In the TV's Settings, find About and press OK on the build number seven times. On some TVs it is under System, on others under Device Preferences.</p>
+  <p style="margin-top:8px">2. Open Developer options and turn on USB debugging. Some TVs call it ADB debugging. Developer options being on is not enough; the USB debugging switch itself must be on.</p>
+  <button class="go" id="androidGo">Install OSaka</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="wireless" hidden>
+  <h2>This TV needs one extra step</h2>
+  <p>It only offers wireless debugging, which this app cannot use. Two ways to carry on:</p>
+  <p style="margin-top:12px">1. In the TV's Developer options, look for USB debugging or ADB debugging and turn it on. Then look again here.</p>
+  <p style="margin-top:8px">2. Or copy the file osaka.apk to a USB stick, open it on the TV to install it, then open OSaka and go to Settings, Finish setting up. After that this app connects to it as a remote.</p>
+  <button class="go" id="wirelessAgain">Look again</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="pair" hidden>
+  <h2>Connect to this TV</h2>
+  <p>This TV did not connect by itself, so it may have an older OSaka. On the TV, open OSaka, then Settings, then Phone remote, and type the 8 letters and numbers shown under the code.</p>
+  <input id="code" maxlength="8" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <button class="go" id="pairGo" disabled>Connect</button>
+  <button class="quiet" id="reinstall" hidden>Install OSaka again instead</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="which" hidden>
+  <h2>Which TV is it?</h2>
+  <button id="isLg"><b>LG TV</b><span>webOS, with Developer Mode on</span></button>
+  <button id="isAndroid"><b>Android TV</b><span>Xiaomi, Fuego and others, with USB debugging on</span></button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="work" hidden>
+  <h2 id="workTitle">Installing</h2>
+  <div class="bar" id="workBar"><i></i></div>
+  <div id="log"></div>
+  <p id="after" hidden style="margin-top:18px">If the TV asks whether OSaka may connect, choose Yes. Then open the remote.</p>
+  <button class="go" id="open" hidden>Open the remote</button>
+  <button class="quiet" id="done" hidden>Back to my TVs</button>
+</div>
+
+<script src="version.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pages = ["home", "lg", "android", "wireless", "pair", "which", "work"], target = "", found = {};
+  var tvs = [];
+  try { tvs = JSON.parse(localStorage.getItem("tvs") || "[]"); } catch (e) {}
+  function keep() { localStorage.setItem("tvs", JSON.stringify(tvs)); }
+  function remember(ip, pin) {
+    var old = tvs.filter(function (t) { return t.ip === ip; })[0] || {};
+    var kind = (found[ip] && found[ip].kind) || old.kind || "";
+    tvs = tvs.filter(function (t) { return t.ip !== ip; });
+    tvs.unshift({ ip: ip, pin: pin, kind: kind });
+    keep();
+  }
+  // Ask a TV which OSaka it is running, and compare it with the copy this app carries.
+  function checkVersion(t) {
+    fetch("http://" + t.ip + ":8686/tv?k=" + t.pin).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.tv) return;                                   // OSaka is not open on the TV right now: cannot tell
+      t.behind = !r.tv.version || String(r.tv.version) < String(window.BUILD_ID || "");
+      draw();
+    }).catch(function () {});
+  }
+  function update(t) {
+    target = t.ip; pin = t.pin;
+    var kind = t.kind || (found[t.ip] && found[t.ip].kind) || "";
+    if (kind === "android") { begin(true); return Phone.installAndroid(t.ip, t.pin); }
+    if (kind === "lg" && Phone.hasLgKey(t.ip)) { begin(true); return Phone.install(t.ip, "", t.pin); }
+    if (kind === "lg") { keepPin = true; show("lg"); return $("pass").focus(); }
+    show("which");
+  }
+  function show(id) { pages.forEach(function (p) { $(p).hidden = p !== id; }); scrollTo(0, 0); }
+  function remote(t) { location.href = "http://" + t.ip + ":8686/#" + t.pin; }
+
+  function card(box, title, sub, tap, hold) {
+    var b = document.createElement("button"), t = document.createElement("b"), s = document.createElement("span");
+    t.textContent = title; s.textContent = sub;
+    b.appendChild(t); b.appendChild(s);
+    b.onclick = tap;
+    if (hold) b.oncontextmenu = function (e) { e.preventDefault(); hold(); };
+    box.appendChild(b);
+  }
+  function draw() {
+    var mine = $("mine"), near = $("near");
+    mine.textContent = near.textContent = "";
+    tvs.forEach(function (t) {
+      if (t.behind) card(mine, "Update ready", t.ip + ". This TV has an older OSaka. Tap to update it now.", function () { update(t); });
+      card(mine, "My TV", t.ip + (found[t.ip] && found[t.ip].has ? ", on" : "") + ". Tap to open the remote. Hold to forget.",
+        function () { remote(t); },
+        function () { tvs = tvs.filter(function (x) { return x !== t; }); keep(); draw(); });
+    });
+    Object.keys(found).forEach(function (ip) {
+      if (tvs.some(function (t) { return t.ip === ip; })) return;
+      var f = found[ip], name = f.kind === "lg" ? "LG TV" : f.kind === "android" || f.kind === "wireless" ? "Android TV" : "TV";
+      if (f.kind === "wireless" && !f.has) return card(near, name, ip + ". It only offers wireless debugging. Tap to see what to do.", function () { target = ip; show("wireless"); });
+      if (f.has) card(near, name + " with OSaka", ip + ". Tap to connect.", function () { target = ip; connect(); });
+      else card(near, name, ip + (f.ready ? ". Tap to install OSaka." : ". USB debugging is off. Tap for the steps."), function () { target = ip; show(f.kind); if (f.kind === "lg") $("pass").focus(); });
+    });
+  }
+  function scan() {
+    found = {}; draw();
+    $("bar").hidden = false; $("again").hidden = $("manual").hidden = true;
+    $("note").textContent = "Looking for TVs on this Wi-Fi.";
+    if (window.Phone) Phone.scan(); else setTimeout(function () { App.scanDone(false); }, 600);
+  }
+
+  window.App = {
+    found: function (kind, ip, has, ready) {
+      if (kind === "wireless" && found[ip]) return;      // already found the normal way
+      found[ip] = { kind: kind, has: !!has, ready: !!ready }; draw();
+      var mine = tvs.filter(function (t) { return t.ip === ip; })[0];
+      if (mine && has) { if (kind && !mine.kind) { mine.kind = kind; keep(); } checkVersion(mine); }
+    },
+    scanDone: function (onWifi) {
+      $("bar").hidden = true; $("again").hidden = $("manual").hidden = false;
+      var n = Object.keys(found).length;
+      $("note").textContent = !onWifi ? "Connect this phone to the same Wi-Fi as the TV, then look again."
+        : n || tvs.length ? "" : "No TV answered. On an LG, check that it is on and that Dev Mode Status is on in the Developer Mode app.";
+    },
+    progress: function (text) { var d = document.createElement("div"); d.textContent = text; $("log").appendChild(d); },
+    installed: function (ok, message) {
+      $("workBar").hidden = true; $("done").hidden = false;
+      $("workTitle").textContent = ok ? "OSaka is on your TV" : "It did not finish";
+      if (message) App.progress(message);
+      if (!ok) return;
+      remember(target, pin);
+      $("after").textContent = found[target] && found[target].kind === "android"
+        ? "Press Home on the TV remote: it now opens OSaka. Then open the remote here."
+        : "If the TV asks whether OSaka may connect, choose Yes. Then open the remote.";
+      $("after").hidden = $("open").hidden = false;
+      $("open").onclick = function () { remote(tvs[0]); };
+    }
+  };
+
+  var pin = "", keepPin = false;
+  // "same" is an update: the TV keeps the code it already shares with this phone.
+  function begin(same) {
+    if (!same && !keepPin) pin = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(4)), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    keepPin = false;
+    show("work");
+    $("workTitle").textContent = same ? "Updating" : "Installing"; $("workBar").hidden = false; $("log").textContent = "";
+    $("after").hidden = $("open").hidden = $("done").hidden = true;
+  }
+  $("androidGo").onclick = function () { begin(); Phone.installAndroid(target, pin); };
+  $("reinstall").onclick = function () { var f = found[target]; if (f && f.kind) show(f.kind); };
+  $("pass").oninput = function () { this.value = this.value.toUpperCase(); $("lgGo").disabled = this.value.length < 6; };
+  $("lgGo").onclick = function () {
+    begin();
+    Phone.install(target, $("pass").value, pin);
+  };
+  $("code").oninput = function () { this.value = this.value.toLowerCase().replace(/[^a-f0-9]/g, ""); $("pairGo").disabled = this.value.length < 8; };
+  // Connect with one tap. The TV hands over its code by itself and says on screen that a phone joined.
+  // Typing the code is only the fallback, for a TV running an older OSaka.
+  function connect() {
+    $("note").textContent = "Connecting.";
+    fetch("http://" + target + ":8686/pair").then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok || !r.pin) throw new Error();
+      remember(target, r.pin); remote(tvs[0]);
+    }).catch(function () {
+      $("note").textContent = "";
+      $("reinstall").hidden = !(found[target] && found[target].kind);
+      show("pair"); $("code").focus();
+    });
+  }
+  $("pairGo").onclick = function () {
+    var code = $("code").value, b = this;
+    b.disabled = true;
+    fetch("http://" + target + ":8686/state?k=" + code).then(function (r) {
+      if (r.status !== 200) throw new Error();
+      remember(target, code); remote(tvs[0]);
+    }).catch(function () { b.disabled = false; $("code").value = ""; $("code").placeholder = "Not right, try again"; });
+  };
+  $("isLg").onclick = function () { found[target].kind = "lg"; show("lg"); $("pass").focus(); };
+  $("isAndroid").onclick = function () { found[target].kind = "android"; show("android"); };
+  $("again").onclick = scan;
+  $("wirelessAgain").onclick = function () { show("home"); scan(); };
+  $("done").onclick = function () { show("home"); scan(); };
+  $("ipGo").onclick = function () {
+    var ip = $("ip").value.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return;
+    target = ip;
+    found[ip] = found[ip] || { kind: "", has: false };
+    fetch("http://" + ip + ":8686/state?k=").then(function () { $("reinstall").hidden = true; show("pair"); }, function () { show("which"); });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-back]"), function (b) { b.onclick = function () { show("home"); }; });
+  $("build").textContent = window.BUILD ? "App built " + window.BUILD : "";
+  draw(); scan();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>OSaka</title>
+<style>
+@font-face { font-family: "Bricolage"; src: url("font.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
+:root { --ink: #f1ece3; --soft: rgba(241, 236, 227, 0.6); --faint: rgba(241, 236, 227, 0.32); --key: #17181c; --down: #2a2c32; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { min-height: 100%; background: #000; color: var(--ink); font-family: "Bricolage", system-ui, sans-serif; }
+body { padding: max(22px, env(safe-area-inset-top)) 20px 28px; max-width: 480px; margin: 0 auto; }
+h1 { font-size: 40px; font-weight: 250; letter-spacing: -0.03em; }
+h2 { font-size: 22px; font-weight: 400; letter-spacing: -0.01em; margin-bottom: 6px; }
+p { font-size: 16px; line-height: 1.45; color: var(--soft); }
+.lead { margin: 8px 0 26px; }
+section { margin-top: 14px; }
+button { font: inherit; color: inherit; border: 0; width: 100%; text-align: left; background: var(--key); border-radius: 20px; padding: 18px 20px; transition: background 0.12s, transform 0.12s; }
+button:active { background: var(--down); transform: scale(0.985); }
+button b { display: block; font-size: 18px; font-weight: 500; }
+button span { display: block; font-size: 14px; color: var(--soft); margin-top: 3px; }
+button.go { background: var(--ink); color: #0d0d0f; text-align: center; font-size: 18px; font-weight: 600; margin-top: 14px; }
+button.go:disabled { opacity: 0.35; }
+button.quiet { background: none; text-align: center; color: var(--soft); font-size: 15px; padding: 14px; }
+input { width: 100%; height: 60px; border-radius: 18px; border: 0; background: var(--key); color: var(--ink); font: inherit; font-size: 24px; letter-spacing: 0.2em; text-align: center; outline: none; margin-top: 14px; }
+input.plain { font-size: 18px; letter-spacing: 0; }
+ol { margin: 12px 0 0 20px; color: var(--soft); font-size: 16px; line-height: 1.5; }
+#log { margin-top: 18px; font-size: 15px; line-height: 1.5; color: var(--soft); }
+#log div:last-child { color: var(--ink); }
+.bar { height: 3px; border-radius: 3px; background: var(--key); overflow: hidden; margin-top: 18px; }
+.bar i { display: block; width: 35%; height: 100%; background: var(--ink); border-radius: 3px; animation: run 1.3s ease-in-out infinite alternate; }
+@keyframes run { from { transform: translateX(-20%); } to { transform: translateX(210%); } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>OSaka</h1>
+
+<div id="find">
+  <p class="lead" id="findNote">Looking for your TVs on this Wi-Fi.</p>
+  <div id="tvs"></div>
+  <div class="bar" id="findBar"><i></i></div>
+  <section id="manual" hidden>
+    <p>Not listed? Type the TV's IP address. You find it in the TV's network settings.</p>
+    <input id="ip" class="plain" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off">
+    <button class="go" id="ipLg">It is an LG TV</button>
+    <button class="go" id="ipAndroid">It is a Google TV</button>
+  </section>
+  <button class="quiet" id="again" hidden>Look again</button>
+</div>
+
+<div id="lg" hidden>
+  <h2>LG TV</h2>
+  <p>On the TV, open the Developer Mode app and turn Key Server on. It shows a passphrase of 6 characters.</p>
+  <input id="pass" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="PASSPH">
+  <button class="go" id="lgGo" disabled>Install OSaka</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="android" hidden>
+  <h2>Google TV</h2>
+  <p>Do this once on the TV, then install.</p>
+  <ol>
+    <li>Settings, System, About: press OK on "Android TV OS build" seven times.</li>
+    <li>Settings, System, Developer options: turn on USB debugging.</li>
+    <li>When the TV asks, choose "Always allow from this computer".</li>
+  </ol>
+  <button class="go" id="androidGo">Install OSaka</button>
+  <button class="quiet" data-back>Back</button>
+</div>
+
+<div id="work" hidden>
+  <h2 id="workTitle">Installing</h2>
+  <div class="bar" id="workBar"><i></i></div>
+  <div id="log"></div>
+  <button class="go" id="open" hidden>Open the remote</button>
+  <p id="tip" hidden style="margin-top:16px">On the next page, use your browser's menu and choose Add to Home Screen. It is saved as OSaka.</p>
+  <button class="quiet" id="more" hidden>Set up another TV</button>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pages = ["find", "lg", "android", "work"], target = null;
+  function show(id) { pages.forEach(function (p) { $(p).hidden = p !== id; }); scrollTo(0, 0); }
+  function api(path, body) {
+    return fetch(path, body ? { method: "POST", body: JSON.stringify(body) } : {}).then(function (r) { return r.json(); });
+  }
+  function card(kind, ip) {
+    var b = document.createElement("button"), t = document.createElement("b"), s = document.createElement("span");
+    t.textContent = kind === "lg" ? "LG TV" : "Google TV";
+    s.textContent = ip;
+    b.appendChild(t); b.appendChild(s);
+    b.onclick = function () { choose(kind, ip); };
+    var wrap = document.createElement("section"); wrap.appendChild(b);
+    $("tvs").appendChild(wrap);
+  }
+  function choose(kind, ip) { target = { kind: kind, ip: ip }; show(kind); if (kind === "lg") $("pass").focus(); }
+
+  function scan() {
+    $("tvs").textContent = ""; $("findBar").hidden = false; $("again").hidden = $("manual").hidden = true;
+    $("findNote").textContent = "Looking for your TVs on this Wi-Fi.";
+    api("/api/scan").then(function (r) {
+      r.lg.forEach(function (ip) { card("lg", ip); });
+      r.android.forEach(function (ip) { card("android", ip); });
+      var n = r.lg.length + r.android.length;
+      $("findNote").textContent = n ? "Choose the TV to set up." : "No TV answered. Check that the TV is on, and that Developer Mode (LG) or USB debugging (Google TV) is switched on.";
+    }).catch(function () {
+      $("findNote").textContent = "Cannot reach the computer that is helping with the install.";
+    }).then(function () { $("findBar").hidden = true; $("again").hidden = $("manual").hidden = false; });
+  }
+
+  function install(pass) {
+    show("work");
+    $("workTitle").textContent = "Installing"; $("workBar").hidden = false; $("log").textContent = "";
+    $("open").hidden = $("more").hidden = $("tip").hidden = true;
+    api("/api/install", { kind: target.kind, ip: target.ip, pass: pass || "" }).then(poll);
+  }
+  function poll() {
+    api("/api/job").then(function (j) {
+      var log = $("log"); log.textContent = "";
+      j.lines.slice(-5).forEach(function (l) { var d = document.createElement("div"); d.textContent = l; log.appendChild(d); });
+      if (!j.done) return setTimeout(poll, 900);
+      $("workBar").hidden = true; $("more").hidden = false;
+      $("workTitle").textContent = j.ok ? "OSaka is on your TV" : "It did not finish";
+      if (j.ok && j.remote) {
+        $("open").hidden = $("tip").hidden = false;
+        $("open").onclick = function () { location.href = j.remote; };
+      }
+    }).catch(function () { setTimeout(poll, 1500); });
+  }
+
+  $("pass").oninput = function () { this.value = this.value.toUpperCase(); $("lgGo").disabled = this.value.length < 6; };
+  $("lgGo").onclick = function () { install($("pass").value); };
+  $("androidGo").onclick = function () { install(); };
+  $("again").onclick = scan;
+  $("more").onclick = function () { show("find"); scan(); };
+  $("ipLg").onclick = function () { if ($("ip").value.trim()) choose("lg", $("ip").value.trim()); };
+  $("ipAndroid").onclick = function () { if ($("ip").value.trim()) choose("android", $("ip").value.trim()); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-back]"), function (b) { b.onclick = function () { show("find"); }; });
+  scan();
+})();
+</script>
+</body>
+</html>

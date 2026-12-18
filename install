@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""OSaka installer. Finds your TVs on Wi-Fi, builds OSaka and installs it.
+
+  ./install            find TVs and install on each
+  ./install xiaomi IP  install on a Google TV / Android TV
+  ./install lg IP      install on an LG webOS TV (Developer Mode on)
+  ./install phone      set everything up from your phone: opens a page to scan
+  ./install app FILE   put any app on a TV: an .apk goes to the Google TV, an .ipk to the LG
+  ./install undo       put a TV back the way it was
+  ./install build      only build, install nothing
+"""
+import json, os, secrets, shutil, socket, struct, subprocess, sys, threading, time, webbrowser, zipfile, zlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+BUILD, DIST, STATE = ROOT / "build", ROOT / "dist", ROOT / ".osaka-state.json"
+SDK = Path(os.environ.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+ADB = str(SDK / "platform-tools/adb")
+ARES = ROOT / "tools/node_modules/.bin"
+APK, PKG, WEBOS_ID, LG_NAME = DIST / "osaka.apk", "com.osaka.launcher", "com.osaka.home", "osaka-lg"
+
+# One number for everything built in the same run. The TV reports it, and the phone app compares it
+# with the copy it carries, which is how it knows a TV needs updating.
+BUILD_ID = time.strftime("%Y%m%d%H%M")
+
+# The stock home screen. Disabling it is what makes the Home button open OSaka.
+STOCK_HOME = ["com.google.android.apps.tv.launcherx", "com.google.android.tungsten.setupwraith"]
+# Offered only if present on the TV, only after you say yes, and always reversible.
+BLOAT = {
+    "com.google.android.tvrecommendations": "Google recommendations",
+    "com.google.android.videos": "Google TV movies app",
+    "com.google.android.play.games": "Play Games",
+    "com.google.android.feedback": "Google feedback",
+    "com.android.printspooler": "Print service",
+    "com.miui.tv.analytics": "Xiaomi analytics",
+    "com.mitv.tvhome.michannel": "Xiaomi channel recommendations",
+    "com.xiaomi.mitv.tvmanager": "Xiaomi TV Manager",
+    "com.xiaomi.mitv.shop": "Xiaomi shop",
+}
+
+
+# When the install is driven from the phone, messages go to the phone, questions are
+# answered for you (yes to the safe ones), and a failure ends that install, not the helper.
+PHONE = {"on": False, "lines": [], "pass": ""}
+
+
+def say(msg=""):
+    print(msg, flush=True)
+    if PHONE["on"]: PHONE["lines"] += [l.strip() for l in str(msg).splitlines() if l.strip()]
+
+
+def step(msg): say(f"\n> {msg}")
+
+
+def die(msg):
+    say(f"\nStopped: {msg}")
+    if PHONE["on"]: raise RuntimeError(msg)
+    sys.exit(1)
+
+
+def ask(q):
+    # From the phone only the essentials happen. Turning other apps off is asked for at the Mac, never assumed.
+    if PHONE["on"]: return q.startswith("Install") or q.startswith("Restore")
+    return input(f"{q} [y/N] ").strip().lower().startswith("y")
+
+
+def run(cmd, check=True, capture=True, **kw):
+    r = subprocess.run([str(c) for c in cmd], text=True, capture_output=capture, **kw)
+    if check and r.returncode:
+        die(f"{Path(str(cmd[0])).name} failed:\n{(r.stdout or '') + (r.stderr or '')}".strip())
+    return r
+
+
+def remember(kind, ip):
+    s = load_state(); s.setdefault("_tvs", {})[kind] = ip; save_state(s)
+
+
+def load_state(): return json.loads(STATE.read_text()) if STATE.exists() else {}
+def save_state(s): STATE.write_text(json.dumps(s, indent=2))
+
+
+# ---------------------------------------------------------------- build
+
+def stage(dest, extra=None):
+    """Copy the shared UI and write its config."""
+    if dest.exists(): shutil.rmtree(dest)
+    shutil.copytree(ROOT / "ui", dest)
+    pics = sorted(p.name for p in (ROOT / "ui/wallpapers").glob("*")
+                  if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm", ".m4v"))
+    cfg = {"photos": [f"wallpapers/{n}" for n in pics], "webosApps": [], "devToken": "", "version": BUILD_ID}
+    prefs = ROOT / "osaka.json"
+    if prefs.exists(): cfg.update(json.loads(prefs.read_text()))
+    cfg.update(extra or {})
+    (dest / "config.js").write_text("window.OSAKA_CONFIG = " + json.dumps(cfg) + ";\n")
+
+
+def build_android():
+    step("Building the Android launcher")
+    tools = sorted(p for p in (SDK / "build-tools").iterdir() if "rc" not in p.name)
+    plats = sorted((SDK / "platforms").iterdir())
+    if not tools or not plats: die(f"Android SDK build tools not found in {SDK}")
+    bt, jar = tools[-1], plats[-1] / "android.jar"
+    out = BUILD / "android"
+    if out.exists(): shutil.rmtree(out)
+    (out / "classes").mkdir(parents=True)
+    DIST.mkdir(exist_ok=True)
+    stage(out / "assets/ui")
+    (out / "assets/remote").mkdir()
+    shutil.copy(ROOT / "webos/service/remote.html", out / "assets/remote/remote.html")
+    (out / "assets/remote/app.png").write_bytes(png(512))
+
+    run([bt / "aapt2", "compile", "--dir", ROOT / "android/res", "-o", out / "res.zip"])
+    run([bt / "aapt2", "link", "-o", out / "base.apk", "-I", jar, "--manifest", ROOT / "android/AndroidManifest.xml",
+         "-A", out / "assets", "--min-sdk-version", "26", "--target-sdk-version", "34", out / "res.zip"])
+    src = list((ROOT / "android/src").rglob("*.java"))
+    run(["javac", "-nowarn", "-source", "11", "-target", "11", "-cp", jar, "-d", out / "classes", *src])
+    run([bt / "d8", "--lib", jar, "--min-api", "26", "--output", out, *(out / "classes").rglob("*.class")])
+    run(["zip", "-j", "-q", out / "base.apk", out / "classes.dex"])
+    run([bt / "zipalign", "-f", "4", out / "base.apk", out / "aligned.apk"])
+
+    ks = ROOT / "android/osaka.keystore"
+    if not ks.exists():
+        run(["keytool", "-genkeypair", "-keystore", ks, "-storepass", "osakalauncher", "-keypass", "osakalauncher",
+             "-alias", "osaka", "-keyalg", "RSA", "-keysize", "2048", "-validity", "20000", "-dname", "CN=OSaka"])
+    run([bt / "apksigner", "sign", "--ks", ks, "--ks-pass", "pass:osakalauncher", "--out", APK, out / "aligned.apk"])
+    say(f"  {APK.relative_to(ROOT)}  ({APK.stat().st_size // 1024} KB)")
+
+
+def build_phone():
+    """The OSaka app for an Android phone: finds TVs, installs OSaka on an LG with no computer, and is the remote."""
+    step("Building the phone app")
+    tools = sorted(p for p in (SDK / "build-tools").iterdir() if "rc" not in p.name)
+    bt, jar = tools[-1], sorted((SDK / "platforms").iterdir())[-1] / "android.jar"
+    libs = [ROOT / "phone/libs/jsch.jar", ROOT / "phone/libs/adblib.jar"]
+    if not APK.exists(): build_android()
+    ipks = sorted(DIST.glob(f"{WEBOS_ID}_*.ipk"))
+    if not ipks: die("Build the LG package first.")
+    out = BUILD / "phone"
+    if out.exists(): shutil.rmtree(out)
+    (out / "classes").mkdir(parents=True)
+    shutil.copytree(ROOT / "phone/ui", out / "assets/ui")
+    shutil.copy(ROOT / "ui/fonts/bricolage.woff2", out / "assets/ui/font.woff2")
+    (out / "assets/ui/version.js").write_text('window.BUILD = "' + time.strftime("%d %b %Y, %H:%M") + '";\nwindow.BUILD_ID = "' + BUILD_ID + '";\n')
+    shutil.copy(ipks[-1], out / "assets/osaka.ipk")
+    shutil.copy(APK, out / "assets/osaka.apk")
+    run([bt / "aapt2", "compile", "--dir", ROOT / "phone/res", "-o", out / "res.zip"])
+    run([bt / "aapt2", "link", "-o", out / "base.apk", "-I", jar, "--manifest", ROOT / "phone/AndroidManifest.xml",
+         "-A", out / "assets", "-0", "ipk", "-0", "apk", "--min-sdk-version", "26", "--target-sdk-version", "34", out / "res.zip"])
+    src = list((ROOT / "phone/src").rglob("*.java"))
+    run(["javac", "-nowarn", "-source", "11", "-target", "11", "-cp", ":".join(map(str, [jar, *libs])), "-d", out / "classes", *src])
+    run([bt / "d8", "--lib", jar, "--min-api", "26", "--output", out, *libs, *(out / "classes").rglob("*.class")])
+    run(["zip", "-j", "-q", out / "base.apk", out / "classes.dex"])
+    run([bt / "zipalign", "-f", "4", out / "base.apk", out / "aligned.apk"])
+    ks = ROOT / "android/osaka.keystore"
+    apk = DIST / "osaka-phone.apk"
+    run([bt / "apksigner", "sign", "--ks", ks, "--ks-pass", "pass:osakalauncher", "--out", apk, out / "aligned.apk"])
+    say(f"  {apk.relative_to(ROOT)}  ({apk.stat().st_size // 1024} KB)")
+
+
+def png(size):
+    """The OSaka mark: a half sun on a horizon. Written by hand so no image library is needed."""
+    rows = bytearray()
+    cx, cy, r = size / 2, size * 0.6, size * 0.26
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            c = (12, 13, 16)
+            if y < cy and (x - cx) ** 2 + (y - cy) ** 2 <= r * r: c = (237, 230, 218)
+            elif cy + size * 0.04 <= y < cy + size * 0.075 and size * 0.14 <= x < size * 0.86: c = (127, 212, 201)
+            rows += bytes(c)
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+
+
+def build_webos(extra=None):
+    step("Building the LG package")
+    if not (ARES / "ares-package").exists():
+        say("  Fetching LG's command line tools (first time only)")
+        run(["npm", "install", "--silent"], cwd=ROOT / "tools")
+    out = BUILD / "webos"
+    stage(out, extra)
+    shutil.copy(ROOT / "webos/appinfo.json", out / "appinfo.json")
+    (out / "icon.png").write_bytes(png(80))
+    (out / "largeIcon.png").write_bytes(png(130))
+    DIST.mkdir(exist_ok=True)
+    svc = BUILD / "webos-service"
+    if svc.exists(): shutil.rmtree(svc)
+    shutil.copytree(ROOT / "webos/service", svc, ignore=shutil.ignore_patterns("node_modules"))
+    shutil.copy(ROOT / "ui/fonts/bricolage.woff2", svc / "font.woff2")
+    (svc / "app.png").write_bytes(png(512))
+    run(["npm", "install", "--silent", "--omit=dev"], cwd=svc)
+    run([ARES / "ares-package", "--no-minify", out, svc, "-o", DIST])
+    ipk = sorted(DIST.glob(f"{WEBOS_ID}_*.ipk"))[-1]
+    say(f"  {ipk.relative_to(ROOT)}  ({ipk.stat().st_size // 1024} KB)")
+    if not extra:
+        # A copy that can be sent to anyone: the package plus plain instructions for a Windows PC.
+        bundle = DIST / "OSaka-LG.zip"
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(ipk, ipk.name)
+            z.write(ROOT / "webos/INSTALL-LG.txt", "INSTALL-LG.txt")
+        say(f"  {bundle.relative_to(ROOT)}  (send this to install from another computer)")
+    return ipk
+
+
+# ---------------------------------------------------------------- find TVs
+
+def my_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))
+        return s.getsockname()[0]
+    finally:
+        s.close()
+
+
+def is_open(ip, port, timeout=0.35):
+    try:
+        with socket.create_connection((ip, port), timeout=timeout): return True
+    except OSError:
+        return False
+
+
+def scan():
+    step("Looking for TVs on your Wi-Fi")
+    base = my_ip().rsplit(".", 1)[0]
+    ips = [f"{base}.{i}" for i in range(1, 255)]
+    with ThreadPoolExecutor(128) as pool:
+        android = [ip for ip, ok in zip(ips, pool.map(lambda i: is_open(i, 5555), ips)) if ok]
+        lg = [ip for ip, ok in zip(ips, pool.map(lambda i: is_open(i, 9922), ips)) if ok]
+        asleep = [ip for ip, ok in zip(ips, pool.map(lambda i: is_open(i, 6466), ips)) if ok and ip not in android]
+    for ip in android: say(f"  Google TV / Android TV at {ip}")
+    for ip in asleep: say(f"  Google TV at {ip}, but USB debugging is off: turn it on in Settings > System > Developer options")
+    for ip in lg: say(f"  LG TV (Developer Mode) at {ip}")
+    return android, lg
+
+
+# ---------------------------------------------------------------- Xiaomi / Google TV
+
+def adb(dev, *args, check=True):
+    return run([ADB, "-s", dev, *args], check=check)
+
+
+def adb_connect(ip):
+    dev = f"{ip}:5555"
+    run([ADB, "connect", dev], check=False)
+    asked = False
+    for _ in range(60):
+        state = run([ADB, "-s", dev, "get-state"], check=False).stdout.strip()
+        if state == "device": return dev
+        if not asked:
+            say("  Look at the TV: choose 'Always allow from this computer', then OK.")
+            asked = True
+        time.sleep(2)
+        run([ADB, "connect", dev], check=False)
+    die("The TV did not accept the connection. On the TV open Settings > System > About, press OK on "
+        "'Android TV OS build' seven times, then turn on Settings > System > Developer options > USB debugging.")
+
+
+def installed(dev, flag=""):
+    out = adb(dev, "shell", "pm", "list", "packages", *( [flag] if flag else [] )).stdout
+    return {l.split(":", 1)[1].strip() for l in out.splitlines() if ":" in l}
+
+
+def disable(dev, ip, pkgs):
+    state = load_state()
+    done = state.setdefault(ip, [])
+    for p in pkgs:
+        r = adb(dev, "shell", "pm", "disable-user", "--user", "0", p, check=False)
+        ok = "disabled" in r.stdout
+        say(f"  {'off ' if ok else 'kept'}  {p}")
+        if ok and p not in done: done.append(p)
+    save_state(state)
+
+
+# Shorter system animations make every app open and close feel quicker. Reversible.
+TUNE = {"window_animation_scale": "0.5", "transition_animation_scale": "0.5", "animator_duration_scale": "0.5"}
+
+
+def tune_xiaomi(dev, ip):
+    step("Tuning the TV for speed")
+    state = load_state()
+    old = state.setdefault("_settings", {}).setdefault(ip, {})
+    for key, value in TUNE.items():
+        old.setdefault(key, adb(dev, "shell", "settings", "get", "global", key, check=False).stdout.strip())
+        adb(dev, "shell", "settings", "put", "global", key, value, check=False)
+    save_state(state)
+    say("  System animations halved.")
+    adb(dev, "shell", "cmd", "package", "compile", "-m", "speed", "-f", PKG, check=False)
+    adb(dev, "shell", "dumpsys", "deviceidle", "whitelist", f"+{PKG}", check=False)
+    say("  OSaka compiled ahead of time and kept out of power saving.")
+    if ask("Also pre-compile every installed app so they open faster? Takes a few minutes"):
+        run([ADB, "-s", dev, "shell", "cmd", "package", "compile", "-m", "speed-profile", "-a"], check=False, capture=False)
+        say("  All apps compiled.")
+
+
+KEYS = f"{PKG}/{PKG}.KeyService"
+
+
+def enable_keys(dev, on=True):
+    """Lets OSaka hear the remote's extra buttons (Settings and so on) whatever app is open."""
+    cur = adb(dev, "shell", "settings", "get", "secure", "enabled_accessibility_services", check=False).stdout.strip()
+    items = [x for x in cur.split(":") if x and x != "null" and x != KEYS]
+    if on: items.append(KEYS)
+    if items: adb(dev, "shell", "settings", "put", "secure", "enabled_accessibility_services", ":".join(items), check=False)
+    else: adb(dev, "shell", "settings", "delete", "secure", "enabled_accessibility_services", check=False)
+    if on: adb(dev, "shell", "settings", "put", "secure", "accessibility_enabled", "1", check=False)
+
+
+def install_xiaomi(ip):
+    if not APK.exists(): build_android()
+    step(f"Connecting to the TV at {ip}")
+    dev = adb_connect(ip)
+    remember("xiaomi", ip)
+    step("Installing OSaka")
+    adb(dev, "install", "-r", APK)
+    if PKG not in installed(dev): die("OSaka did not install. Nothing on the TV was changed.")
+
+    step("Making OSaka the home screen")
+    have = installed(dev, "-e")
+    def is_home():
+        r = adb(dev, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.HOME",
+                "-a", "android.intent.action.MAIN", check=False).stdout
+        return PKG in r
+    adb(dev, "shell", "cmd", "package", "set-home-activity", f"{PKG}/.MainActivity", check=False)
+    disable(dev, ip, [p for p in STOCK_HOME if p in have])
+    if not is_home():
+        adb(dev, "shell", "cmd", "package", "set-home-activity", f"{PKG}/.MainActivity", check=False)
+    if not is_home():
+        # Every brand ships a different home screen. Never leave the TV on a blank one: put back
+        # anything that was switched off, and let the owner choose OSaka on the TV itself.
+        for p in STOCK_HOME:
+            if p in have: adb(dev, "shell", "pm", "enable", p, check=False)
+        say("  This TV did not accept OSaka as its home screen from here.")
+        say("  On the TV: open OSaka > Settings > Make OSaka the home screen.")
+
+    found = {p: d for p, d in BLOAT.items() if p in have}
+    if found:
+        step("Bloatware found on this TV")
+        for p, d in found.items(): say(f"  {d}  ({p})")
+        if ask("Turn these off? You can undo it with ./install undo"):
+            disable(dev, ip, list(found))
+    step("Connecting the remote's buttons to OSaka")
+    enable_keys(dev)
+    say("  The Settings button now opens OSaka's settings. Change or add buttons in OSaka > Settings > Remote buttons.")
+    tune_xiaomi(dev, ip)
+    adb(dev, "shell", "am", "start", "-n", f"{PKG}/.MainActivity", check=False)
+    say("\nDone. Press Home on the remote: it now opens OSaka.")
+
+
+def undo_xiaomi(ip):
+    dev = adb_connect(ip)
+    state = load_state()
+    step("Turning everything back on")
+    for p in dict.fromkeys(state.get(ip, []) + STOCK_HOME):
+        adb(dev, "shell", "pm", "enable", p, check=False)
+        say(f"  on  {p}")
+    enable_keys(dev, on=False)
+    for key, value in state.get("_settings", {}).pop(ip, {}).items():
+        if value in ("", "null"): adb(dev, "shell", "settings", "delete", "global", key, check=False)
+        else: adb(dev, "shell", "settings", "put", "global", key, value, check=False)
+    adb(dev, "uninstall", PKG, check=False)
+    state.pop(ip, None)
+    save_state(state)
+    say("\nDone. The TV is back to its stock home screen.")
+
+
+# ---------------------------------------------------------------- LG webOS
+
+def ares(tool, *args, check=True, capture=True):
+    return run([ARES / tool, *args], check=check, capture=capture)
+
+
+def lg_shell(cmd):
+    r = ares("ares-novacom", "--device", LG_NAME, "--run", cmd, check=False)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def lg_setup(ip):
+    if not (ARES / "ares-package").exists(): run(["npm", "install", "--silent"], cwd=ROOT / "tools")
+    step(f"Connecting to the LG TV at {ip}")
+    if not is_open(ip, 9922, 3):
+        die(f"No LG TV answered at {ip}. Check the address, that the TV is on, and that Dev Mode Status is on.")
+    if not is_open(ip, 9991, 3):
+        die("The TV is there but Key Server is off. Open the Developer Mode app on the TV and turn Key Server on.")
+    ares("ares-setup-device", "--remove", LG_NAME, check=False)
+    ares("ares-setup-device", "--add", LG_NAME, "-i", f"host={ip}", "-i", "port=9922", "-i", "username=prisoner")
+    if PHONE["on"]:
+        try:
+            r = subprocess.run([str(ARES / "ares-novacom"), "--device", LG_NAME, "--getkey"], input=PHONE["pass"] + "\n",
+                               text=True, capture_output=True, timeout=45)
+        except subprocess.TimeoutExpired:
+            die("The TV did not answer in time. Check that Key Server is still on, then try again.")
+        if r.returncode: die("The TV did not accept the passphrase. Check that Key Server is on and the passphrase is right.")
+        return
+    say("  On the TV open the Developer Mode app and turn Key Server on.")
+    say("  Type the passphrase it shows (6 characters) when asked below.")
+    if ares("ares-novacom", "--device", LG_NAME, "--getkey", check=False, capture=False).returncode:
+        die("Could not get the key. Check that Dev Mode Status and Key Server are both on.")
+
+
+def install_lg(ip):
+    lg_setup(ip)
+    extra = {}
+    token = lg_shell("cat /var/luna/preferences/devmode_enabled")
+    if token and " " not in token:
+        extra["devToken"] = token
+        say("  OSaka will keep the Developer Mode session renewed.")
+    else:
+        say("  Could not read the session token: renew by hand in the Developer Mode app.")
+    try:
+        raw = lg_shell("luna-send -n 1 luna://com.webos.applicationManager/listLaunchPoints '{}'")
+        points = json.loads(raw).get("launchPoints", [])
+        extra["webosApps"] = [{"id": p["id"], "name": p["title"],
+                               "icon": "file://" + p["icon"] if p.get("icon", "").startswith("/") else ""}
+                              for p in points if p.get("id") and p.get("title")]
+        say(f"  Read {len(points)} apps from the TV.")
+    except Exception:
+        say("  The TV would not list its apps from here. OSaka will ask the TV itself, then use common apps.")
+
+    remember("lg", ip)
+    # The phone remote's address is known up front, so the phone can jump straight to it.
+    state = load_state()
+    pin = state.setdefault("_pins", {}).setdefault(ip, secrets.token_hex(4))
+    save_state(state)
+    extra["pin"] = pin
+    PHONE["remote"] = f"http://{ip}:8686/#{pin}"
+    ipk = build_webos(extra)
+    step("Installing OSaka")
+    ares("ares-install", "--device", LG_NAME, ipk)
+    ares("ares-launch", "--device", LG_NAME, WEBOS_ID, check=False)
+    say("""
+Done. OSaka is open on the TV and sits in the LG app row.
+
+Do these once with the LG remote (webOS has no way to script them):
+  1. Home > edit the app row > move OSaka to the first position.
+  2. Settings > General > Home Settings: turn off Home Promotion and Content Recommendation.
+  3. Settings > General > System > Additional Settings > Advertisement: turn on Limit AD Tracking.
+  4. Turn Quick Start+ ON (Settings > General, on some models under Devices > TV Management).
+     The TV then only sleeps when turned off, and OSaka comes back by itself when it is turned on.
+     With Quick Start+ off the TV fully restarts into LG's home and OSaka has to be opened by hand.
+  5. Settings > General > Always Ready: turn it off, so LG's own art and screensaver never appear.
+The first time, the TV asks whether OSaka may connect: choose Yes. That lets OSaka
+bring itself back whenever LG's home would appear, after Home or after leaving an app.
+OSaka also blocks LG's screensaver.
+Press Home twice quickly if you ever want LG's own home.
+Phone remote: in OSaka open Settings > Phone remote and scan the code.""")
+
+
+def undo_lg(ip):
+    lg_setup(ip)
+    ares("ares-install", "--device", LG_NAME, "--remove", WEBOS_ID, check=False)
+    say("\nDone. OSaka is removed from the LG TV.")
+
+
+# ---------------------------------------------------------------- any other app
+
+def install_app(path, ip=None):
+    f = Path(path).expanduser()
+    if not f.exists(): die(f"No such file: {f}")
+    kind = {".apk": "xiaomi", ".ipk": "lg"}.get(f.suffix.lower())
+    if not kind: die("Give me an .apk (Google TV) or an .ipk (LG) file.")
+    ip = ip or load_state().get("_tvs", {}).get(kind)
+    if not ip:
+        android, lg = scan()
+        found = android if kind == "xiaomi" else lg
+        ip = found[0] if found else input("TV IP address: ").strip()
+    step(f"Installing {f.name} on the TV at {ip}")
+    if kind == "xiaomi":
+        adb(adb_connect(ip), "install", "-r", f)
+    else:
+        if not load_state().get("_tvs", {}).get("lg"): lg_setup(ip)
+        ares("ares-install", "--device", LG_NAME, f)
+    say("Done. It appears in OSaka under All apps.")
+
+
+# ---------------------------------------------------------------- set up from the phone
+
+def phone_server(port=8787):
+    """A small page for your phone. The phone is the screen and the buttons; this
+    computer does the work, because a phone's browser cannot talk to a TV's install port."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    job = {"running": False, "done": False, "ok": False, "remote": ""}
+    pages = {"/": (ROOT / "tools/phone/setup.html", "text/html; charset=utf-8"),
+             "/font.woff2": (ROOT / "ui/fonts/bricolage.woff2", "font/woff2"),
+             "/qr.js": (ROOT / "ui/js/qr.js", "application/javascript")}
+
+    def work(kind, ip, passphrase):
+        PHONE.update(on=True, lines=[], remote="")
+        PHONE["pass"] = passphrase
+        try:
+            if kind == "lg": install_lg(ip)
+            else: build_android(); install_xiaomi(ip)
+            job["ok"] = True
+        except Exception as e:
+            job["ok"] = False
+            if not isinstance(e, RuntimeError): say(f"Stopped: {e}")
+        job.update(running=False, done=True, remote=PHONE.get("remote", "") if job["ok"] else "")
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def send(self, body, kind="application/json", code=200):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code); self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data))); self.send_header("Cache-Control", "no-store")
+            self.end_headers(); self.wfile.write(data)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in pages: return self.send(pages[path][0].read_bytes(), pages[path][1])
+            if path == "/qr":
+                page = ("<!doctype html><meta charset=utf-8><title>OSaka</title><body style='background:#000;color:#f1ece3;font:20px system-ui;"
+                        "display:grid;place-items:center;height:100vh;margin:0;text-align:center'><div><img id=q style='width:300px;border-radius:16px;"
+                        "background:#f1ece3;padding:12px'><p style='margin-top:24px'>Scan with your phone, on the same Wi-Fi</p><p style='opacity:.6'>"
+                        f"{addr}</p></div><script src=/qr.js></script><script>var q=qrcode(0,'M');q.addData('{addr}');q.make();"
+                        "document.getElementById('q').src=q.createDataURL(8,2)</script>")
+                return self.send(page.encode(), "text/html; charset=utf-8")
+            if path == "/api/scan":
+                android, lg = scan()
+                return self.send({"android": android, "lg": lg})
+            if path == "/api/job":
+                return self.send({"lines": PHONE["lines"][-12:], "done": job["done"], "ok": job["ok"], "remote": job["remote"]})
+            self.send({}, code=404)
+
+        def do_POST(self):
+            if self.path != "/api/install": return self.send({}, code=404)
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+            kind, ip, pw = body.get("kind"), str(body.get("ip", "")), str(body.get("pass", ""))[:16]
+            parts = ip.split(".")
+            if kind not in ("lg", "android") or len(parts) != 4 or not all(x.isdigit() and int(x) < 256 for x in parts):
+                return self.send({"ok": False}, code=400)
+            if not job["running"]:
+                job.update(running=True, done=False, ok=False, remote="")
+                threading.Thread(target=work, args=(kind, ip, pw), daemon=True).start()
+            self.send({"ok": True})
+
+    addr = f"http://{my_ip()}:{port}"
+    server = ThreadingHTTPServer(("0.0.0.0", port), Page)
+    say(f"\nOpen this on your phone (same Wi-Fi):  {addr}")
+    say("A page with a code to scan is opening on this computer. Leave this window open until you are done.")
+    say("Press Ctrl+C here to stop.\n")
+    if not os.environ.get("OSAKA_NO_OPEN"): webbrowser.open(f"http://localhost:{port}/qr")
+    server.serve_forever()
+
+
+# ---------------------------------------------------------------- main
+
+def pick(kind, found):
+    if found: return found
+    ip = input(f"No {kind} found. Type its IP address (or press Enter to skip): ").strip()
+    return [ip] if ip else []
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "all"
+    ip = args[1] if len(args) > 1 else None
+    if cmd in ("-h", "--help", "help"): return say(__doc__)
+    if cmd == "phone": return phone_server()
+    if cmd == "app":
+        if not ip: die("Usage: ./install app FILE [IP]")
+        return install_app(ip, args[2] if len(args) > 2 else None)
+    if cmd == "build":
+        build_android(); build_webos(); build_phone(); return
+    if cmd == "xiaomi" and ip: build_android(); return install_xiaomi(ip)
+    if cmd == "lg" and ip: return install_lg(ip)
+
+    android, lg = scan()
+    undo = cmd == "undo"
+    if cmd in ("all", "undo", "xiaomi"):
+        targets = pick("Google TV", android)
+        if targets and not undo: build_android()
+        for t in targets:
+            if ask(f"{'Restore' if undo else 'Install OSaka on'} the Google TV at {t}?"):
+                (undo_xiaomi if undo else install_xiaomi)(t)
+    if cmd in ("all", "undo", "lg"):
+        for t in pick("LG TV", lg):
+            if ask(f"{'Remove OSaka from' if undo else 'Install OSaka on'} the LG TV at {t}?"):
+                (undo_lg if undo else install_lg)(t)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        say("\nCancelled.")
