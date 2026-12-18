@@ -1,0 +1,5 @@
+{
+  "id": "com.osaka.home.service",
+  "description": "OSaka home watcher",
+  "services": [{ "name": "com.osaka.home.service", "description": "OSaka home watcher" }]
+}

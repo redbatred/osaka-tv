@@ -1,0 +1,37 @@
+OSaka for LG TVs: how to install from a Windows PC
+
+You need: the LG TV and the PC on the same Wi-Fi, and the file
+com.osaka.home_1.0.0_all.ipk from this folder.
+
+ON THE TV
+1. Open the "Developer Mode" app (it must already be set up and signed in).
+2. Make sure "Dev Mode Status" is ON.
+3. Turn "Key Server" ON and leave this screen open.
+   Note the IP address and the 6-character passphrase it shows.
+
+ON THE PC
+4. Download and install "webOS Dev Manager" (free):
+   https://github.com/webosbrew/dev-manager-desktop/releases
+   Choose the file ending in .exe or .msi.
+5. Open it and choose "Add device", then "Developer Mode".
+   Type the TV's IP address and the passphrase. Leave the rest as it is.
+6. Go to "Apps", choose "Install", and pick the .ipk file from this folder.
+7. OSaka now appears on the TV. Open it.
+
+FIRST START ON THE TV
+8. The TV asks once whether OSaka may connect. Choose Yes.
+   This lets OSaka come back whenever LG's home would appear,
+   and lets your phone work as a remote.
+9. With the LG remote, do these once:
+   - Home, edit the app row, move OSaka to the first position.
+   - Settings, General, Home Settings: turn off Home Promotion and Content Recommendation.
+   - Settings, General, System, Additional Settings, Advertisement: turn on Limit AD Tracking.
+   - Turn Quick Start+ ON (Settings, General; on some models under Devices, TV Management).
+     Without it, OSaka does not come back by itself when the TV is turned on.
+   - Settings, General, Always Ready: turn it off.
+
+PHONE REMOTE
+In OSaka open Settings, then Phone remote, and scan the code with your phone.
+
+TO REMOVE
+In webOS Dev Manager, Apps, select OSaka and choose Remove.

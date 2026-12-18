@@ -1,0 +1,7 @@
+{
+  "name": "com.osaka.home.service",
+  "version": "1.0.0",
+  "description": "Brings OSaka back whenever LG's home screen appears",
+  "main": "service.js",
+  "dependencies": { "ws": "7.5.10", "ws-legacy": "npm:ws@1.1.5" }
+}

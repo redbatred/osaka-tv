@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="OSaka">
+<link rel="apple-touch-icon" href="app.png">
+<title>OSaka</title>
+<style>
+@font-face { font-family: "Bricolage"; src: url("font.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
+:root { --ink: #f1ece3; --soft: rgba(241, 236, 227, 0.6); --faint: rgba(241, 236, 227, 0.32); --key: #17181c; --down: #2a2c32; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; background: #000; color: var(--ink); font-family: "Bricolage", system-ui, sans-serif; overscroll-behavior: none; }
+body { display: flex; flex-direction: column; gap: 14px; padding: max(14px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  max-width: 480px; margin: 0 auto; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+button { font: inherit; color: inherit; border: 0; background: var(--key); border-radius: 18px; transition: background 0.12s, transform 0.12s; }
+button:active, button.on { background: var(--down); transform: scale(0.97); }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; margin: 0 auto; }
+
+header { display: flex; align-items: center; justify-content: space-between; }
+h1 { font-size: 22px; font-weight: 300; letter-spacing: -0.02em; }
+#note { font-size: 13px; color: var(--soft); min-height: 16px; text-align: center; }
+#power { width: 44px; height: 44px; border-radius: 50%; }
+#power.arm { background: #f1ece3; color: #0d0d0f; }
+
+#apps { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+#apps::-webkit-scrollbar { display: none; }
+#apps:empty { display: none; }
+.app { flex: none; width: 104px; height: 58px; border-radius: 12px; padding: 0 8px; font-size: 13px; font-weight: 500; overflow: hidden; position: relative; }
+.app img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 9px; background: var(--key); }
+
+/* The pad is the remote: swipe to move, tap to select. */
+#pad { flex: 1; min-height: 180px; border-radius: 30px; background: var(--key); position: relative; touch-action: none; overflow: hidden; }
+#pad p { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 15px; color: var(--faint); transition: opacity 0.6s; pointer-events: none; }
+#pad.used p { opacity: 0; }
+#dot { position: absolute; width: 64px; height: 64px; margin: -32px; border-radius: 50%; background: rgba(241, 236, 227, 0.1); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+#pad.touch #dot { opacity: 1; }
+
+/* Arrows: a ring with a direction on each side and OK in the middle. The default way to control any TV. */
+#arrows { flex: 1; min-height: 200px; display: flex; align-items: center; justify-content: center; }
+#ring { position: relative; height: 100%; max-height: min(86vw, 380px); aspect-ratio: 1; border-radius: 50%; background: var(--key); }
+#ring button { position: absolute; background: none; border-radius: 50%; width: 34%; height: 34%; display: flex; align-items: center; justify-content: center; transform: none; }
+#ring button svg { width: 34px; height: 34px; stroke-width: 2; }
+#ring button:active { background: var(--down); }
+#ring .u { left: 33%; top: 1%; } #ring .d { left: 33%; bottom: 1%; }
+#ring .l { left: 1%; top: 33%; } #ring .r { right: 1%; top: 33%; }
+#ring .ok { left: 31%; top: 31%; width: 38%; height: 38%; background: var(--ink); color: #0d0d0f; font-size: 20px; font-weight: 600; }
+#ring .ok:active { background: #d9d3c8; transform: scale(0.96); }
+
+.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.row button { height: 62px; font-size: 12px; font-weight: 500; color: var(--soft); }
+.row button svg { color: var(--ink); margin-bottom: 4px; }
+
+/* Two views: the remote, and the TV's own look and settings. */
+#tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; border-radius: 22px; background: var(--key); }
+#tabs button { height: 44px; border-radius: 17px; background: none; font-size: 15px; font-weight: 500; color: var(--soft); }
+#tabs button.on { background: var(--ink); color: #0d0d0f; transform: none; }
+#remote { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+#tv { flex: 1; overflow-y: auto; margin: 0 -16px; padding: 0 16px; }
+#tv h2 { font-size: 13px; font-weight: 500; color: var(--faint); margin: 18px 4px 10px; }
+#tv h2:first-child { margin-top: 4px; }
+#style { margin-bottom: 0; }
+#papers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.paper { height: 84px; border-radius: 18px; padding: 0 14px 12px; display: flex; align-items: flex-end; font-size: 15px; font-weight: 500; text-align: left; position: relative; overflow: hidden; }
+.paper.on { box-shadow: inset 0 0 0 2px var(--ink); transform: none; background: var(--key); }
+.paper i { position: absolute; inset: 0; opacity: 0.55; }
+.paper span { position: relative; }
+.set { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; padding: 0 18px; margin-bottom: 8px; font-size: 16px; text-align: left; }
+.set em { font-style: normal; color: var(--soft); font-size: 15px; }
+#tvNote { font-size: 15px; color: var(--soft); padding: 30px 4px; line-height: 1.45; }
+[hidden] { display: none !important; }
+
+#typing { display: none; gap: 10px; }
+#typing.open { display: flex; }
+#text { flex: 1; min-width: 0; height: 52px; border-radius: 16px; border: 0; background: var(--key); color: var(--ink); font: inherit; font-size: 17px; padding: 0 16px; outline: none; -webkit-user-select: text; user-select: text; }
+#typing button { width: 52px; height: 52px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OSaka</h1>
+  <button id="power" aria-label="Turn the TV off"><svg viewBox="0 0 24 24"><path d="M12 4v8M7.2 7.2a7 7 0 1 0 9.6 0"/></svg></button>
+</header>
+<div id="note"></div>
+<div id="apps"></div>
+
+<div id="remote">
+<div id="arrows"><div id="ring">
+  <button class="u" data-k="UP" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></button>
+  <button class="l" data-k="LEFT" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+  <button class="ok" data-k="ENTER">OK</button>
+  <button class="r" data-k="RIGHT" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button>
+  <button class="d" data-k="DOWN" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></button>
+</div></div>
+<div id="pad" hidden><p>Swipe to move. Tap to select.</p><i id="dot"></i></div>
+
+<div class="row">
+  <button data-a="key" data-v="BACK"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg>Back</button>
+  <button data-a="home"><svg viewBox="0 0 24 24"><path d="M4.5 11L12 4.5l7.5 6.5v8.5h-5V14h-5v5.5h-5z"/></svg>Home</button>
+  <button data-a="go" data-v="settings"><svg viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg>Settings</button>
+</div>
+<div class="row">
+  <button data-a="key" data-v="VOLUMEDOWN" data-hold><svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 3.5v-11L8 10zM16 12h4"/></svg>Quieter</button>
+  <button data-a="key" data-v="MUTE"><svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 3.5v-11L8 10zM16 10l4 4M20 10l-4 4"/></svg>Mute</button>
+  <button data-a="key" data-v="VOLUMEUP" data-hold><svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 3.5v-11L8 10zM16 12h4M18 10v4"/></svg>Louder</button>
+</div>
+<div class="row">
+  <button data-a="go" data-v="apps"><svg viewBox="0 0 24 24"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></svg>All apps</button>
+  <button id="playpause"><svg viewBox="0 0 24 24"><path d="M6 5.5v13l8-6.5zM17 6v12M20 6v12"/></svg>Play, pause</button>
+  <button id="keys"><svg viewBox="0 0 24 24"><path d="M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.7 10.5h.01M17 10.5h.01M8 13.8h8"/></svg>Type</button>
+</div>
+<div id="typing">
+  <input id="text" type="text" placeholder="Type here, then send" autocomplete="off" autocapitalize="off" enterkeyhint="send">
+  <button id="erase" aria-label="Delete one character"><svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-5.5-6zM13 10l4 4M17 10l-4 4"/></svg></button>
+</div>
+</div>
+
+<div id="tv" hidden>
+  <p id="tvNote">Reading the TV.</p>
+  <h2>This remote</h2>
+  <button class="set" id="style"><span>Control with</span><em id="styleNow"></em></button>
+  <div id="tvBody" hidden>
+    <h2>Wallpaper</h2>
+    <div id="papers"></div>
+    <h2>Look and widgets</h2>
+    <div id="sets"></div>
+  </div>
+</div>
+
+<div id="tabs"><button class="on" data-tab="remote">Remote</button><button data-tab="tv">TV</button></div>
+
+<script>
+(function () {
+  var pin = location.hash.slice(1) || localStorage.getItem("osaka.pin") || "";
+  if (location.hash.length > 1) localStorage.setItem("osaka.pin", pin);
+  // Saved to the home screen it opens as its own app, called OSaka, and remembers this TV.
+  var man = document.createElement("link");
+  man.rel = "manifest"; man.href = "/manifest.json?k=" + pin;
+  document.head.appendChild(man);
+  var $ = function (id) { return document.getElementById(id); };
+  var note = $("note"), pad = $("pad"), dot = $("dot");
+
+  function send(a, v) {
+    if (navigator.vibrate) navigator.vibrate(8);
+    return fetch("/do?k=" + pin + "&a=" + a + "&v=" + encodeURIComponent(v || "")).then(function (r) {
+      if (r.status === 403) throw new Error("pin");
+      return r.json();
+    }).then(function (r) { note.textContent = r.ok ? "" : "The TV is not ready yet. Try again in a moment."; },
+      function (e) { note.textContent = e.message === "pin" ? "Open this remote again from OSaka, Settings, Phone remote." : "Cannot reach the TV. Is it on?"; });
+  }
+
+  // Apps from your OSaka row.
+  fetch("/state?k=" + pin).then(function (r) { if (r.status === 403) throw new Error("pin"); return r.json(); }).then(function (s) {
+    s.dock.forEach(function (d) {
+      var b = document.createElement("button");
+      b.className = "app"; b.textContent = d.name;
+      if (d.icon) { var i = new Image(); i.alt = ""; i.onerror = function () { i.remove(); }; i.src = d.icon; b.appendChild(i); }
+      b.onclick = function () { send("app", d.id); };
+      $("apps").appendChild(b);
+    });
+  }).catch(function () { note.textContent = "Open this remote again from OSaka, Settings, Phone remote."; });
+
+  // Buttons. Volume repeats while held.
+  Array.prototype.forEach.call(document.querySelectorAll("[data-a]"), function (b) {
+    var timer = 0, fire = function () { send(b.dataset.a, b.dataset.v); };
+    if (b.dataset.hold === undefined) return b.addEventListener("click", fire);
+    b.addEventListener("pointerdown", function () { fire(); timer = setInterval(fire, 180); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (e) { b.addEventListener(e, function () { clearInterval(timer); }); });
+  });
+
+  // How to steer: arrows (the default) or a trackpad. The choice is kept on this phone.
+  var style = localStorage.getItem("osaka.ctl") === "pad" ? "pad" : "arrows";
+  function applyStyle() {
+    $("arrows").hidden = style !== "arrows"; pad.hidden = style !== "pad";
+    $("styleNow").textContent = style === "arrows" ? "Arrows" : "Trackpad";
+  }
+  $("style").onclick = function () { style = style === "arrows" ? "pad" : "arrows"; localStorage.setItem("osaka.ctl", style); applyStyle(); if (navigator.vibrate) navigator.vibrate(8); };
+  applyStyle();
+  // Arrow buttons repeat while held, after a short pause, like a real remote.
+  Array.prototype.forEach.call(document.querySelectorAll("#ring [data-k]"), function (b) {
+    var wait = 0, timer = 0, key = b.dataset.k;
+    function stop() { clearTimeout(wait); clearInterval(timer); }
+    b.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      send("key", key);
+      if (key === "ENTER") return;
+      wait = setTimeout(function () { timer = setInterval(function () { send("key", key); }, 140); }, 380);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) { b.addEventListener(ev, stop); });
+  });
+
+  // The pad. Each 44px of travel is one step, so a long swipe moves several places.
+  var STEP = 44, sx = 0, sy = 0, moved = false, down = false;
+  pad.addEventListener("pointerdown", function (e) {
+    pad.setPointerCapture(e.pointerId);
+    down = true; moved = false; sx = e.clientX; sy = e.clientY;
+    pad.classList.add("touch", "used");
+    place(e);
+  });
+  function place(e) { var r = pad.getBoundingClientRect(); dot.style.left = (e.clientX - r.left) + "px"; dot.style.top = (e.clientY - r.top) + "px"; }
+  pad.addEventListener("pointermove", function (e) {
+    if (!down) return;
+    place(e);
+    var dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) < STEP && Math.abs(dy) < STEP) return;
+    moved = true;
+    if (Math.abs(dx) > Math.abs(dy)) { send("key", dx > 0 ? "RIGHT" : "LEFT"); sx += dx > 0 ? STEP : -STEP; sy = e.clientY; }
+    else { send("key", dy > 0 ? "DOWN" : "UP"); sy += dy > 0 ? STEP : -STEP; sx = e.clientX; }
+  });
+  function lift() { if (down && !moved) send("key", "ENTER"); down = false; pad.classList.remove("touch"); }
+  pad.addEventListener("pointerup", lift);
+  pad.addEventListener("pointercancel", function () { down = false; pad.classList.remove("touch"); });
+
+  // Power needs two taps, so the TV never turns off by accident.
+  var armed = 0;
+  $("power").onclick = function () {
+    if (Date.now() - armed < 3000) { armed = 0; this.classList.remove("arm"); note.textContent = ""; return send("off"); }
+    armed = Date.now(); this.classList.add("arm"); note.textContent = "Tap again to turn the TV off.";
+    var b = this; setTimeout(function () { if (armed) { armed = 0; b.classList.remove("arm"); note.textContent = ""; } }, 3000);
+  };
+
+  // The TV tab: the wallpapers and settings that are on the TV right now. Tap to change them there.
+  function get(path) { return fetch(path).then(function (r) { if (r.status === 403) throw new Error("pin"); return r.json(); }); }
+  function set(key, value) {
+    if (navigator.vibrate) navigator.vibrate(8);
+    return get("/set?k=" + pin + "&key=" + key + "&value=" + encodeURIComponent(JSON.stringify(value))).then(function () { setTimeout(loadTv, 350); });
+  }
+  function loadTv() {
+    get("/tv?k=" + pin).then(function (r) {
+      var t = r.tv;
+      if (!t) { $("tvNote").textContent = "Open OSaka on the TV once, then come back here."; $("tvNote").hidden = false; $("tvBody").hidden = true; return; }
+      $("tvNote").hidden = true; $("tvBody").hidden = false;
+      var papers = $("papers"); papers.textContent = "";
+      var group = "";
+      t.papers.forEach(function (w) {
+        if ((w.group || "") !== group) {
+          group = w.group || "";
+          if (group) { var h = document.createElement("h2"); h.textContent = group; h.style.gridColumn = "1 / -1"; h.style.margin = "8px 4px 0"; papers.appendChild(h); }
+        }
+        var b = document.createElement("button"), tint = document.createElement("i"), name = document.createElement("span");
+        b.className = "paper" + (w.id === t.values.paper ? " on" : "");
+        if (w.tint) tint.style.background = "linear-gradient(135deg," + w.tint[0] + "," + w.tint[1] + ")";
+        name.textContent = w.name;
+        b.appendChild(tint); b.appendChild(name);
+        b.onclick = function () { set("paper", w.id); };
+        papers.appendChild(b);
+      });
+      var sets = $("sets"); sets.textContent = "";
+      t.fields.forEach(function (f) {
+        var at = 0;
+        f.options.forEach(function (o, i) { if (o[0] === t.values[f.key]) at = i; });
+        if (f.text) {
+          var box = document.createElement("label"), cap = document.createElement("span"), inp = document.createElement("input");
+          box.className = "set"; cap.textContent = f.label;
+          inp.type = "text"; inp.maxLength = 60; inp.value = t.values[f.key] || ""; inp.placeholder = "Type, then press Enter";
+          inp.style.cssText = "flex:1;min-width:0;margin-left:12px;background:none;border:0;outline:0;color:inherit;font:inherit;text-align:right";
+          inp.onchange = function () { set(f.key, inp.value); };
+          box.appendChild(cap); box.appendChild(inp); sets.appendChild(box);
+          return;
+        }
+        var b = document.createElement("button"), l = document.createElement("span"), v = document.createElement("em");
+        b.className = "set"; l.textContent = f.label; v.textContent = f.options[at][1];
+        b.appendChild(l); b.appendChild(v);
+        b.onclick = function () { set(f.key, f.options[(at + 1) % f.options.length][0]); };
+        sets.appendChild(b);
+      });
+    }).catch(function () { $("tvNote").hidden = false; $("tvBody").hidden = true; $("tvNote").textContent = "Cannot reach the TV. Is it on?"; });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (b) {
+    b.onclick = function () {
+      var tv = b.dataset.tab === "tv";
+      $("remote").hidden = tv; $("tv").hidden = !tv;
+      Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (x) { x.classList.toggle("on", x === b); });
+      if (tv) loadTv();
+    };
+  });
+
+  var playing = true;
+  $("playpause").onclick = function () { playing = !playing; send("key", playing ? "PLAY" : "PAUSE"); };
+
+  // Typing: what you write here goes into whatever text field is open on the TV.
+  $("keys").onclick = function () { var t = $("typing"); t.classList.toggle("open"); this.classList.toggle("on"); if (t.classList.contains("open")) $("text").focus(); };
+  $("text").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    if (this.value) send("text", this.value).then(function () { send("enter"); }); else send("enter");
+    this.value = "";
+  });
+  $("erase").onclick = function () { send("erase"); };
+})();
+</script>
+</body>
+</html>
