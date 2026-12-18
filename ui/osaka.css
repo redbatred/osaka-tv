@@ -1,0 +1,539 @@
+@font-face {
+  font-family: "Bricolage";
+  src: url("fonts/bricolage.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+  font-display: block;
+}
+
+:root {
+  --ink: #f1ece3;          /* warm off-white: never pure white on OLED */
+  --ink-soft: rgba(241, 236, 227, 0.62);
+  --ink-faint: rgba(241, 236, 227, 0.34);
+  --on-ink: #0d0d0f;
+  --glass: rgba(255, 255, 255, 0.075);
+  --card: #141518;
+  --edge: 4.6vw;
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: #000;
+  color: var(--ink);
+  overflow: hidden;
+  font-family: "Bricolage", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  cursor: none;
+  -webkit-user-select: none; user-select: none;
+}
+
+button { font: inherit; color: inherit; background: none; border: 0; }
+/* The TV's browser draws its own coloured focus ring. OSaka shows focus itself, so that ring is switched off everywhere. */
+*, *:focus { outline: none !important; -webkit-tap-highlight-color: transparent; }
+*:focus-visible { outline: none !important; }
+
+/* ---------- wallpaper ---------- */
+#sky, #stars, #photos { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; opacity: var(--wall, 1); transition: opacity 0.6s linear; }
+#photos .photo {
+  position: absolute; top: -4%; right: -4%; bottom: -4%; left: -4%;
+  background-size: cover; background-position: center;
+  opacity: 0; transition: opacity 4s linear;
+}
+#photos video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Filmed wallpapers. The scene's still picture is the background, and the player fades in over it
+   once it is playing, so the change from still to moving is invisible. The picture itself never moves. */
+#film { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000 center / cover no-repeat; opacity: var(--wall, 1); transition: opacity 0.6s linear; }
+#film.gone { opacity: 0; transition: opacity 0.8s linear; }
+#film video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.9s linear; }
+#film video.on { opacity: 1; }
+body.page #film { opacity: 0.22; }
+body.dim #film { opacity: calc(var(--wall, 1) * var(--dimto, 0.55)); transition-duration: 8s; }
+/* A wallpaper drawn by the TV shows through; this veil dims it the same way ours are dimmed. */
+#veil { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.6s linear; }
+html.tvwall, html.tvwall body { background: transparent; }
+html.tvwall #veil { opacity: calc(1 - var(--wall, 1)); }
+html.tvwall body.page #veil { opacity: 0.78; }
+html.tvwall body.dim #veil { opacity: calc(1 - var(--wall, 1) * var(--dimto, 0.55)); transition-duration: 8s; }
+#photos .photo.on { opacity: 1; animation: pan 90s ease-in-out infinite alternate; }
+@keyframes pan {
+  from { transform: scale(1) translate(-1.2%, -0.8%); }
+  to   { transform: scale(1.06) translate(1.2%, 0.8%); }
+}
+#shade {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 46%);
+  transition: opacity 1.2s linear;
+}
+body.page #sky, body.page #stars, body.page #photos { opacity: 0.22; }
+body.dim #sky, body.dim #stars, body.dim #photos { opacity: calc(var(--wall, 1) * var(--dimto, 0.55)); transition-duration: 8s; }
+body.rest #shade, body.picking #shade { opacity: 0; }
+/* Every full-screen layer costs a small TV chip a whole screen of blending on every frame.
+   The flowing wallpapers already darken their own lower half, so the shade is not drawn over them,
+   and layers that are not in use are not drawn at all. */
+body.baked:not(.watching) #shade { display: none; }
+html:not(.tvwall) #veil { display: none; }
+
+#stage { position: fixed; top: 0; right: 0; bottom: 0; left: 0; transition: transform 5s ease-in-out; }
+
+/* ---------- clock and widgets ---------- */
+#clock {
+  position: absolute; left: var(--edge); top: 3.6vw;
+  transform-origin: left top;
+  text-shadow: 0 0.15vw 1.6vw rgba(0, 0, 0, 0.4);
+  transition: transform 0.6s var(--ease), opacity 0.5s linear;
+  will-change: transform;
+}
+#time {
+  font-size: 7.4vw; line-height: 0.92;
+  font-weight: 250; font-stretch: 100%;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+#meta { margin-top: 0.8vw; display: flex; align-items: center; font-size: 1.5vw; color: var(--ink-soft); white-space: nowrap; }
+#meta > #date:not(:empty) + #wx { margin-left: 1.5vw; }
+#wx { display: inline-flex; align-items: center; }
+#wx svg { margin-right: 0.55vw; }
+#wx:empty, #date:empty, #nap:empty, #net:empty { display: none; }
+#nap, #net { margin-left: 1.5vw; color: var(--ink); opacity: 0.9; }
+#clock svg { width: 1.7vw; height: 1.7vw; flex: none; }
+/* Forecast and sun only join in when the screen is resting. */
+#more { display: flex; align-items: center; margin-top: 1.1vw; font-size: 1.15vw; color: var(--ink-soft); white-space: nowrap;
+  opacity: 0; transition: opacity 0.4s linear; }
+#forecast:not(:empty) + #sun { margin-left: 2.2vw; }
+body.rest #more { opacity: 1; transition: opacity 1.6s linear 0.8s; }
+#forecast { display: flex; }
+.day + .day { margin-left: 2vw; }
+#forecast:empty { display: none; }
+.day { display: flex; align-items: center; }
+.day > * + * { margin-left: 0.5vw; }
+.day b { font-weight: 500; color: var(--ink); }
+.day svg { width: 1.35vw !important; height: 1.35vw !important; }
+body.page #clock { opacity: 0; }
+
+/* ---------- top controls ---------- */
+#top { position: absolute; right: calc(var(--edge) - 1.2vw); top: 4vw; display: flex; transition: opacity 0.5s; }
+#top > * + * { margin-left: 0.6vw; }
+.link {
+  font-size: 1.35vw; font-weight: 500; color: var(--ink-soft);
+  padding: 0.55vw 1.2vw; border-radius: 99vw;
+}
+.link { position: relative; z-index: 1; transition: color 0.16s linear; }
+.link svg { width: 1.3vw; height: 1.3vw; margin-right: 0.55vw; vertical-align: -0.24vw; opacity: 0.85; }
+.link.is-focused { color: var(--on-ink); }
+/* One highlight that slides from item to item. It is what makes moving around feel continuous. */
+.glide {
+  position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; margin: 0 !important;
+  background: var(--ink); border-radius: 99vw; opacity: 0;
+  transition: transform 0.2s var(--ease), width 0.2s var(--ease), height 0.2s var(--ease), opacity 0.14s linear;
+  will-change: transform;
+}
+#rows .glide { border-radius: 0.95vw; }
+body.page #top, body.watching #top { opacity: 0; }
+
+/* ---------- home row ---------- */
+#home { position: absolute; left: 0; right: 0; bottom: 2.4vw; transition: opacity 0.7s, transform 0.7s var(--ease); }
+#dock > * + * { margin-left: 1.3vw; }
+#dock {
+  display: flex;
+  padding: 2.4vw var(--edge) 0.6vw;
+  transition: transform 0.3s var(--ease);
+  will-change: transform;
+}
+#hint { padding: 0 var(--edge); font-size: 1.05vw; color: var(--ink-faint); height: 1.5vw; }
+body.page #home { opacity: 0; transform: translateY(2vw); }
+/* A quiet cue that the rest of the apps are one press down. */
+#down { position: absolute; left: 0; right: 0; bottom: -0.9vw; text-align: center; font-size: 1.05vw; font-weight: 500; color: var(--ink-soft); pointer-events: none; }
+#down span { display: block; }
+#down svg { width: 1.7vw; height: 1.7vw; margin: 0.1vw auto 0; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; }
+/* The arrow nudges a few times when you arrive, then rests. Anything that animates forever makes the TV redraw the whole screen forever. */
+body.cue #down svg { animation: nudge 2.2s ease-in-out 3; }
+@keyframes nudge { 0%, 100% { transform: translateY(0); opacity: 0.55; } 50% { transform: translateY(0.35vw); opacity: 1; } }
+body.watching #down { opacity: 0; }
+
+.app { position: relative; flex: 0 0 auto; width: 14.1vw; --tint: rgb(214, 205, 190); }
+/* The tile in focus throws a soft light in its own colour, like a screen in a dark room. Only its opacity changes. */
+#dock .app::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: -30%; right: -30%; top: -3.2vw; height: calc(var(--tile, 14.1vw) * 0.5625 + 8vw);
+  background: radial-gradient(ellipse closest-side, var(--tint) 52%, rgba(0, 0, 0, 0));
+  opacity: 0; transition: opacity 0.32s linear;
+}
+#dock .app.is-focused::before { opacity: 0.42; }
+/* The glow lies under the neighbouring tiles, the focused tile itself above them. */
+#dock .app.is-focused { z-index: auto; }
+#dock .app.is-focused .face { position: relative; z-index: 2; }
+body.rest #dock .app::before, body.dim #dock .app::before { opacity: 0; }
+#dock .app { width: var(--tile, 14.1vw); }
+#dock .app .face { height: calc(var(--tile, 14.1vw) * 0.5625); }
+.app .face {
+  width: 100%; height: 7.93vw;
+  border-radius: var(--r, 1.3vw); overflow: hidden;
+  background: var(--glass);
+  display: flex; align-items: center; justify-content: center;
+  transform-origin: center 70%;
+  position: relative;
+  transition: transform 0.2s var(--ease);
+}
+/* Dimming is a plain overlay fading in and out: the GPU does it without repainting the tile. */
+.app .face::after, .card .art::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: 0.26;
+  transition: opacity 0.2s linear; pointer-events: none;
+}
+.app.is-focused .face::after, .card.is-focused .art::after { opacity: 0; }
+/* A soft light across the top corner of the tile in focus. */
+.app .face::before {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 42%);
+  opacity: 0; transition: opacity 0.2s linear;
+}
+.app.is-focused .face::before { opacity: 1; }
+/* Pressing OK: the tile dips and then swells, so the press is felt before the app has even opened. */
+.app.go .face { animation: launch 0.36s var(--ease) both; }
+@keyframes launch { 0% { transform: scale(1.15); } 32% { transform: scale(1.07); } 100% { transform: scale(1.24); } }
+.app .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.app .face img.icon { width: 30%; height: auto; object-fit: contain; border-radius: 22%; }
+.app .face svg { width: 30%; height: auto; display: block; }
+.app .face.folder { color: var(--ink); }
+.app .face.folder svg { width: 36%; }
+.app .face img.icon { width: 34%; }
+.app .mono { font-size: 2.6vw; font-weight: 500; color: var(--ink-soft); }
+.app .mono.word { font-size: 1.3vw; line-height: 1.2; color: var(--ink); padding: 0 1vw; text-align: center; max-height: 3.2vw; overflow: hidden; }
+.app .name {
+  margin-top: 1.25vw; font-size: 1.15vw; font-weight: 500; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transition: opacity 0.2s;
+}
+.app.is-focused { z-index: 2; }
+.app.is-focused .face {
+  transform: scale(1.15);
+  box-shadow: 0 0.9vw 1.8vw rgba(0, 0, 0, 0.5);
+}
+.app.is-focused .name { opacity: 1; }
+.app.moving .face { transform: scale(1.15) translateY(-0.9vw); }
+.app .pin {
+  position: absolute; top: 0.55vw; right: 0.55vw; width: 0.62vw; height: 0.62vw;
+  border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 0.14vw rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- continue watching ---------- */
+body:not(.watching) #backdrop { visibility: hidden; }
+/* Two layers that cross-fade, so one cover hands over to the next and the wallpaper never shows through between them. */
+#backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
+#backdrop i {
+  position: absolute; top: -3%; right: -3%; bottom: -3%; left: -3%; opacity: 0;
+  background-size: cover; background-position: center 20%;
+  transition: opacity 0.35s linear;
+  will-change: opacity;
+}
+#backdrop i.on { opacity: 1; }
+body.watching #shade { background: linear-gradient(to top, rgba(0, 0, 0, 0.94) 8%, rgba(0, 0, 0, 0.3) 60%, rgba(0, 0, 0, 0.62)); }
+body.rest #backdrop, body.page #backdrop { visibility: hidden; }
+
+/* The focused title, where the clock normally sits. */
+#hero { position: absolute; left: var(--edge); top: 3.4vw; width: 46vw; opacity: 0; transition: opacity 0.3s linear; text-shadow: 0 0.15vw 1.6vw rgba(0, 0, 0, 0.55); }
+#heroTitle { font-size: 4vw; font-weight: 250; letter-spacing: -0.03em; line-height: 1.02; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#heroMeta { margin-top: 0.9vw; font-size: 1.3vw; font-weight: 500; color: var(--ink); opacity: 0.85; }
+#heroDesc { margin-top: 0.7vw; font-size: 1.25vw; line-height: 1.42; color: var(--ink-soft); max-width: 40vw; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body.watching #hero { opacity: 1; }
+body.watching #clock { opacity: 0; }
+body.rest #hero, body.page #hero, body.panel #hero { opacity: 0; }
+#shelf { animation: rise 0.3s var(--ease); }
+#shelfTitle { padding: 0 var(--edge); font-size: 1.15vw; font-weight: 500; color: var(--ink-soft); }
+#cards { display: flex; padding: 1.5vw var(--edge) 0; transition: transform 0.3s var(--ease); will-change: transform; }
+#cards > * + * { margin-left: 1.3vw; }
+.card { flex: 0 0 auto; width: 18.4vw; }
+.card .art {
+  position: relative; width: 100%; height: 10.35vw;
+  border-radius: 1.2vw; overflow: hidden;
+  background: var(--glass) center / cover;
+  transform-origin: center 70%;
+  transition: transform 0.2s var(--ease);
+}
+.card .track { z-index: 1; position: absolute; left: 0.9vw; right: 0.9vw; bottom: 0.8vw; height: 0.26vw; border-radius: 1vw; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.card .track i { display: block; height: 100%; background: var(--ink); border-radius: 1vw; }
+.card .t { margin-top: 0.9vw; font-size: 1.2vw; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .m { margin-top: 0.2vw; font-size: 1vw; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .t, .card .m { opacity: 0.7; transition: opacity 0.2s; }
+.card.is-focused .art { transform: scale(1.09); box-shadow: 0 0.9vw 1.8vw rgba(0, 0, 0, 0.5); }
+#dock .app .face, .card .art { will-change: transform; }
+.card.is-focused .t, .card.is-focused .m { opacity: 1; }
+.card.is-focused .t { transform: translateY(0.45vw); }
+.card.is-focused .m { transform: translateY(0.45vw); }
+body.watching #dock .app .face::after { opacity: 0.55; }
+body.watching #dock .app .name { opacity: 0; }
+
+/* ---------- connect an account ---------- */
+.pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.pair > * + * { margin-top: 1.4vw; }
+#linkQr { width: 17vw; height: 17vw; border-radius: 1.2vw; background: var(--ink); padding: 0.8vw; }
+#linkCode { font-size: 5vw; font-weight: 300; letter-spacing: 0.18em; margin-right: -0.18em; }
+#linkUrl { font-size: 1.4vw; color: var(--ink-soft); }
+
+/* ---------- rest: the row leaves, the clock dims and wanders ---------- */
+body.rest #home, body.rest #top, body.picking #home, body.picking #top { opacity: 0; }
+body.rest #home, body.picking #home { transform: translateY(1.5vw); }
+body.rest #clock { opacity: 0.86; color: var(--lock, var(--ink)); }
+/* The lock screen shown beside its settings. */
+body.lockview #clock { opacity: 1; }
+body.lockview.h-noclock #clock { opacity: 1; }
+body.lockview #settings .side h2 { font-size: 2.2vw; }
+/* ---------- light effects: only movement is animated, nothing fades or casts a shadow ---------- */
+body.lite .app .face::before { display: none; }
+body.lite .app .face::after, body.lite .card .art::after { transition: none; }
+body.lite .app.is-focused .face, body.lite .card.is-focused .art { box-shadow: none; }
+body.lite .app .name, body.lite .card .t, body.lite .card .m { transition: none; }
+body.lite #dock .app::before { transition: none; }
+body.lite .app .face, body.lite .card .art { transition-duration: 0.16s; }
+body.lite #hero.a > *, body.lite #hero.b > *, body.lite #shelf.sa, body.lite #shelf.sb { animation: none; }
+/* ---------- home screen, as chosen in Settings ---------- */
+body.h-icons .link span { display: none; }
+body.h-icons .link svg { margin-right: 0; }
+body.h-icons .link { padding: 0.6vw 0.8vw; }
+body.h-names-all #dock .app .name { opacity: 0.6; }
+body.h-names-all #dock .app.is-focused .name { opacity: 1; }
+body.h-names-none #dock .app .name { opacity: 0 !important; }
+body.h-noclock:not(.rest) #clock { opacity: 0; }
+body.h-noglow #dock .app::before { display: none; }
+.card .art { border-radius: var(--r, 1.3vw); }
+/* ---------- lock screen, as chosen in Settings ---------- */
+#time i { font-style: normal; }
+#lmsg { margin-top: 1vw; font-size: 1.5vw; white-space: nowrap; opacity: 0; transition: opacity 0.4s linear; }
+#lmsg:empty { display: none; }
+body.rest #lmsg { opacity: 0.92; transition: opacity 1.6s linear 0.8s; }
+body:not(.rest) #lmsg { height: 0; margin: 0; overflow: hidden; }
+body.rest.lk-bold #time { font-weight: 620; letter-spacing: -0.045em; }
+body.rest.lk-stack #time span { display: block; }
+body.rest.lk-stack #time i { display: none; }
+body.rest.lk-stack #time { line-height: 0.84; font-weight: 300; }
+body.rest.lk-stack #time span + i + span { opacity: 0.62; }
+body.rest.lk-line #time { font-weight: 500; -webkit-text-stroke: 0.09vw var(--lock, #f1ece3); -webkit-text-fill-color: transparent; text-shadow: none; }
+#clock #dial { display: none; width: 11vw; height: 11vw; margin-bottom: 1vw; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.5; }
+#dial .ring { stroke-opacity: 0.3; }
+#dial #ticks line { stroke-opacity: 0.55; stroke-width: 1.1; }
+#dial #hh { stroke-width: 3; }
+#dial .hub { fill: currentColor; stroke: none; }
+body.rest.lk-dial #clock #dial { display: block; }
+body.rest.lk-dial #time { display: none; }
+body.rest.lk-c #clock { text-align: center; }
+body.rest.lk-c #meta, body.rest.lk-c #more { justify-content: center; }
+body.rest.lk-c #clock #dial { margin-left: auto; margin-right: auto; }
+body.rest.l-nodate #date { display: none; }
+body.rest.l-nodate #wx { margin-left: 0 !important; }
+body.rest.l-nowx #wx { display: none; }
+body.rest.l-nomore #more { display: none; }
+body.rest #sky, body.rest #stars, body.rest #photos, body.rest #film { opacity: calc(var(--wall, 1) * var(--lockwall, 1)); transition-duration: 2.4s; }
+body.rest.dim #sky, body.rest.dim #stars, body.rest.dim #photos, body.rest.dim #film { opacity: calc(var(--wall, 1) * var(--lockdim, 0.55)); transition-duration: 8s; }
+html.tvwall body.rest #veil { opacity: calc(1 - var(--wall, 1) * var(--lockwall, 1)); transition-duration: 2.4s; }
+html.tvwall body.rest.dim #veil { opacity: calc(1 - var(--wall, 1) * var(--lockdim, 0.55)); transition-duration: 8s; }
+body.dim #clock { opacity: 0.6; }
+
+/* ---------- pages: all apps, settings ---------- */
+.sheet {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  padding: 4.4vw var(--edge) 0;
+  overflow: hidden;
+  animation: rise 0.26s var(--ease);
+}
+@keyframes rise { from { transform: translateY(2.4vw); opacity: 0; } }
+.sheet h2 { font-size: 2.6vw; font-weight: 300; letter-spacing: -0.02em; margin-bottom: 1.6vw; }
+
+#grid {
+  display: flex; flex-wrap: wrap; width: 93vw;
+  padding: 1.4vw 0 10vw;
+  transition: transform 0.28s var(--ease);
+}
+#grid .app { margin: 0 1.24vw 0.4vw 0; }
+#grid .app:nth-child(6n) { margin-right: 0; }
+#grid .app .name { opacity: 0.5; margin-top: 0.75vw; font-size: 1vw; height: 2.2vw; }
+#grid .app.is-focused .name { opacity: 1; }
+#grid .app.is-focused .face { transform: scale(1.07); }
+#grid .app.hidden-app .face { opacity: 0.3; }
+
+.sheet.list { display: flex; padding-top: 0; }
+.sheet.list .side { width: 42vw; padding-top: 15vw; }
+.sheet.list h2 { font-size: 4.2vw; font-weight: 250; letter-spacing: -0.03em; margin-bottom: 1.2vw; }
+#listDesc, #linkDesc { font-size: 1.4vw; line-height: 1.45; color: var(--ink-soft); max-width: 27vw; min-height: 6vw; }
+.sheet.list .wrap { flex: 1; height: 100%; overflow: hidden; }
+
+/* Settings is a panel on the right. The home screen stays in view behind it, so a change shows the moment it is made. */
+#settings { display: block; padding: 0; animation: none; }
+#settings .wrap {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 50vw; height: auto;
+  padding: 0 var(--edge) 0 11vw;
+  background: linear-gradient(to left, rgba(9, 9, 11, 0.97) 74%, rgba(9, 9, 11, 0));
+  animation: slide 0.3s var(--ease);
+}
+@keyframes slide { from { transform: translateX(8vw); opacity: 0; } }
+#settings .side { position: absolute; left: var(--edge); bottom: 4.4vw; width: 40vw; padding: 0; animation: rise 0.3s var(--ease); text-shadow: 0 0.15vw 1.6vw rgba(0, 0, 0, 0.5); }
+#settings h2 { font-size: 3.6vw; margin-bottom: 0.8vw; }
+#settings #listDesc { max-width: 34vw; min-height: 4.2vw; color: var(--ink); opacity: 0.78; }
+body.panel #home, body.panel #top { opacity: 0; }
+body.panel #home { transform: translateY(1.5vw); }
+
+#rows { position: relative; padding: 4.4vw 0 12vw; transition: transform 0.28s var(--ease); will-change: transform; }
+#rows .title { font-size: 1.05vw; font-weight: 500; color: var(--ink-faint); padding: 1.7vw 1.4vw 0.7vw; }
+#rows .title:first-child { padding-top: 0; }
+.row > * + * { margin-left: 1.1vw; }
+.row {
+  display: flex; align-items: center;
+  padding: 0.92vw 1.4vw; margin-bottom: 0.42vw;
+  border-radius: 0.95vw; font-size: 1.4vw;
+  background: rgba(255, 255, 255, 0.055);
+  transition: background 0.14s, color 0.14s, transform 0.18s var(--ease);
+}
+.row .ic { width: 1.7vw; height: 1.7vw; flex: none; opacity: 0.7; }
+.row .ic svg { width: 100%; height: 100%; display: block; }
+.row .lab { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .val { display: flex; align-items: center; color: var(--ink-soft); font-size: 1.2vw; white-space: nowrap; }
+.row .val > * + * { margin-left: 0.7vw; }
+.row .val b { font-weight: 400; font-size: 1.6vw; line-height: 1; opacity: 0; }
+.row { position: relative; z-index: 1; }
+.row.is-focused { background: transparent; color: var(--on-ink); }
+.row.is-focused .ic { opacity: 1; }
+.row.is-focused .val { color: rgba(13, 13, 15, 0.7); }
+.row.is-focused.choice .val b { opacity: 0.5; }
+
+/* ---------- wallpaper picker: a low strip so the wallpaper is its own preview ---------- */
+/* Wallpaper picker. The wallpaper in focus fills the screen behind; the row of pictures sits low,
+   on a soft shade, so you choose by looking at the real thing. */
+#picker {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 9vw 0 2.6vw;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 30%, rgba(0, 0, 0, 0.55) 70%, rgba(0, 0, 0, 0));
+  animation: rise 0.26s var(--ease);
+}
+#pickHead { display: flex; align-items: baseline; padding: 0 var(--edge); }
+#pickGroup { font-size: 2.6vw; font-weight: 300; letter-spacing: -0.02em; }
+#pickCount { margin-left: 1.2vw; font-size: 1.15vw; color: var(--ink-soft); }
+#papers { display: flex; align-items: flex-start; padding: 1.9vw var(--edge) 0; transition: transform 0.3s var(--ease); will-change: transform; }
+.paper { flex: 0 0 auto; width: 15.4vw; margin-right: 1.2vw; }
+.paper.first { margin-left: 2.4vw; }
+.paper .thumb {
+  position: relative; width: 100%; height: 8.66vw;
+  border-radius: 1.1vw; overflow: hidden;
+  background: #0b0b0d center / cover no-repeat;
+  transform-origin: center 70%;
+  transition: transform 0.2s var(--ease);
+}
+.paper .thumb::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: 0.42; transition: opacity 0.2s linear; }
+.paper .thumb.stars { background-image: radial-gradient(circle at 20% 30%, #dfe6ff 0.12vw, transparent 0.16vw), radial-gradient(circle at 70% 20%, #dfe6ff 0.1vw, transparent 0.14vw), radial-gradient(circle at 45% 70%, #dfe6ff 0.12vw, transparent 0.16vw), radial-gradient(circle at 85% 65%, #dfe6ff 0.08vw, transparent 0.12vw), radial-gradient(circle at 30% 85%, #dfe6ff 0.08vw, transparent 0.12vw); }
+.paper .pname { margin-top: 1.1vw; font-size: 1.15vw; font-weight: 500; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.2s; }
+.paper.is-focused .thumb { transform: scale(1.12); box-shadow: 0 0.9vw 1.8vw rgba(0, 0, 0, 0.5); }
+.paper.is-focused .thumb::after { opacity: 0; }
+.paper.is-focused .pname { color: var(--ink); }
+#pickNote { padding: 1.3vw var(--edge) 0; font-size: 1.25vw; color: var(--ink); opacity: 0.85; min-height: 3vw; }
+#pickHelp { padding: 0.2vw var(--edge) 0; font-size: 1.05vw; color: var(--ink-faint); }
+body.picking #clock { opacity: 0; }
+
+/* ---------- options menu ---------- */
+#menu {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  min-width: 25vw; background: var(--card);
+  border-radius: 1.5vw; padding: 1.2vw;
+  box-shadow: 0 2.4vw 6vw rgba(0, 0, 0, 0.75);
+  animation: pop 0.18s var(--ease);
+}
+#code {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 30vw; background: var(--card); text-align: center;
+  border-radius: 1.5vw; padding: 2.2vw 2vw 2vw;
+  box-shadow: 0 2.4vw 6vw rgba(0, 0, 0, 0.75);
+  animation: pop 0.18s var(--ease);
+}
+#code.out { animation: fade 0.15s linear both; }
+#codeTitle { font-size: 1.7vw; font-weight: 500; }
+#codeDots { display: flex; justify-content: center; margin: 1.8vw 0 1.5vw; }
+#codeDots i {
+  width: 3.4vw; height: 3.4vw; margin: 0 0.5vw; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08); color: var(--on-ink);
+  font-style: normal; font-size: 1.7vw; line-height: 3.4vw;
+  transition: background-color 0.14s linear, transform 0.18s var(--ease);
+}
+#codeDots i.on { background: var(--ink); transform: scale(1.08); }
+#codeNote { font-size: 1.15vw; line-height: 1.4; color: var(--ink-soft); }
+.app .lk { position: absolute; left: 0.6vw; top: 0.6vw; width: 1.25vw; height: 1.25vw; z-index: 3; color: #fff; opacity: 0.9; }
+.app .lk svg { width: 100%; height: 100%; display: block; filter: none; }
+@keyframes pop { from { transform: translate(-50%, -48%) scale(0.96); opacity: 0; } }
+#menu .title { font-size: 1.05vw; color: var(--ink-soft); padding: 0.5vw 1.3vw 0.9vw; }
+#menu .item { font-size: 1.4vw; padding: 0.8vw 1.3vw; border-radius: 99vw; }
+#menu .item { position: relative; z-index: 1; transition: color 0.16s linear; }
+#menu .item.is-focused { color: var(--on-ink); }
+
+#toast {
+  position: absolute; left: 50%; bottom: 2vw; transform: translateX(-50%);
+  font-size: 1.15vw; color: var(--ink); background: var(--card);
+  padding: 0.75vw 1.5vw; border-radius: 99vw;
+}
+
+/* ---------- motion ---------- */
+/* Every animation here moves or fades and nothing else, runs once, and is short. That keeps it on the
+   TV's graphics chip and leaves the screen idle the moment it ends. */
+@keyframes tileIn { from { opacity: 0; transform: translateY(2.4vw); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes settle { from { opacity: 0.35; transform: translateY(1vw) scale(0.985); } }
+@keyframes fall { to { opacity: 0; transform: translateY(1.4vw); } }
+@keyframes fade { to { opacity: 0; } }
+@keyframes slideOut { to { opacity: 0; transform: translateX(6vw); } }
+@keyframes tick { from { opacity: 0.35; } }
+body.enter #dock .app { animation: tileIn 0.5s var(--ease) both; }
+body.enter #dock .app:nth-child(2) { animation-delay: 0.04s; }
+body.enter #dock .app:nth-child(3) { animation-delay: 0.08s; }
+body.enter #dock .app:nth-child(4) { animation-delay: 0.12s; }
+body.enter #dock .app:nth-child(5) { animation-delay: 0.16s; }
+body.enter #dock .app:nth-child(6) { animation-delay: 0.2s; }
+body.enter #dock .app:nth-child(7) { animation-delay: 0.24s; }
+body.enter #dock .app:nth-child(8) { animation-delay: 0.28s; }
+body.enter #clock, body.enter #top { animation: fadeIn 0.7s linear both; }
+body.back #home { animation: settle 0.36s var(--ease) both; }
+#time.tick { animation: tick 0.7s linear; }
+@keyframes heroA { from { opacity: 0; transform: translateY(0.9vw); } }
+@keyframes heroB { from { opacity: 0; transform: translateY(0.9vw); } }
+#hero.a > * { animation: heroA 0.34s var(--ease) both; }
+#hero.b > * { animation: heroB 0.34s var(--ease) both; }
+#hero > :nth-child(2) { animation-delay: 0.04s; }
+#hero > :nth-child(3) { animation-delay: 0.08s; }
+@keyframes fwd0 { from { opacity: 0; transform: translateX(3.2vw); } }
+@keyframes fwd1 { from { opacity: 0; transform: translateX(3.2vw); } }
+@keyframes rev0 { from { opacity: 0; transform: translateX(-3.2vw); } }
+@keyframes rev1 { from { opacity: 0; transform: translateX(-3.2vw); } }
+#settings.fwd0 .wrap { animation: fwd0 0.26s var(--ease); }
+#settings.fwd1 .wrap { animation: fwd1 0.26s var(--ease); }
+#settings.rev0 .wrap { animation: rev0 0.26s var(--ease); }
+#settings.rev1 .wrap { animation: rev1 0.26s var(--ease); }
+#settings.fwd0 h2, #settings.rev0 h2 { animation: heroA 0.3s var(--ease); }
+#settings.fwd1 h2, #settings.rev1 h2 { animation: heroB 0.3s var(--ease); }
+/* Holding OK: the tile sinks under the press until its options open. A quick press never shows it. */
+@keyframes pressIn { to { transform: scale(1.05); } }
+@keyframes pressInGrid { to { transform: scale(0.99); } }
+#dock .app.hold .face { animation: pressIn 0.4s 0.14s ease-in both; }
+#grid .app.hold .face { animation: pressInGrid 0.4s 0.14s ease-in both; }
+@keyframes goOut { to { opacity: 0; transform: scale(1.035); } }
+body.going #stage, body.going #all { animation: goOut 0.3s 0.14s ease-in both; }
+body.bigclock #time { font-size: 10.2vw; }
+body.bigclock #meta { font-size: 1.7vw; }
+@keyframes shelfA { from { opacity: 0; } }
+@keyframes shelfB { from { opacity: 0; } }
+#shelf.sa { animation: shelfA 0.28s linear; }
+#shelf.sb { animation: shelfB 0.28s linear; }
+@keyframes gridIn { from { opacity: 0; transform: translateY(1.3vw); } }
+#all.fresh #grid .app:nth-child(-n+18) { animation: gridIn 0.4s var(--ease) both; }
+#all.fresh #grid .app:nth-child(6n+2) { animation-delay: 0.025s; }
+#all.fresh #grid .app:nth-child(6n+3) { animation-delay: 0.05s; }
+#all.fresh #grid .app:nth-child(6n+4) { animation-delay: 0.075s; }
+#all.fresh #grid .app:nth-child(6n+5) { animation-delay: 0.1s; }
+#all.fresh #grid .app:nth-child(6n) { animation-delay: 0.125s; }
+#allCount { margin-left: 1vw; font-size: 1.25vw; font-weight: 400; letter-spacing: 0; color: var(--ink-soft); }
+#all.out, #picker.out { animation: fall 0.17s ease-in both; }
+#menu.out, #toast.out { animation: fade 0.15s linear both; }
+#settings.out .wrap { animation: slideOut 0.17s ease-in both; }
+#settings.out .side { animation: fade 0.15s linear both; }
+#toast { animation: fadeIn 0.2s linear; }
+
+[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

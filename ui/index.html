@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSaka</title>
+<link rel="stylesheet" href="osaka.css">
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="stars"></canvas>
+<div id="photos" hidden><div class="photo"></div><div class="photo"></div></div>
+<div id="film" hidden><video muted playsinline></video><video muted playsinline></video></div>
+<div id="veil"></div>
+<div id="backdrop"><i></i><i></i></div>
+<div id="shade"></div>
+
+<div id="stage">
+  <header id="clock">
+    <svg id="dial" viewBox="0 0 100 100" aria-hidden="true"><circle class="ring" cx="50" cy="50" r="47"/><g id="ticks"></g><line id="hh" x1="50" y1="50" x2="50" y2="26"/><line id="mm" x1="50" y1="50" x2="50" y2="13"/><circle class="hub" cx="50" cy="50" r="2.2"/></svg>
+    <div id="time"></div>
+    <div id="meta"><span id="date"></span><span id="wx"></span><span id="nap"></span><span id="net"></span></div>
+    <div id="more">
+      <div id="forecast"></div>
+      <div id="sun"></div>
+    </div>
+    <div id="lmsg"></div>
+  </header>
+
+  <div id="hero">
+    <h3 id="heroTitle"></h3>
+    <p id="heroMeta"></p>
+    <p id="heroDesc"></p>
+  </div>
+
+  <nav id="top" aria-label="Controls">
+    <button class="link" tabindex="-1" data-act="inputs">Inputs</button>
+    <button class="link" tabindex="-1" data-act="bookmarks" id="marks" hidden>Bookmarks</button>
+    <button class="link" tabindex="-1" data-act="wallpaper">Wallpaper</button>
+    <button class="link" tabindex="-1" data-act="settings">Settings</button>
+  </nav>
+
+  <section id="home">
+    <div id="shelf" hidden>
+      <p id="shelfTitle">Continue watching</p>
+      <div id="cards" role="list"></div>
+    </div>
+    <div id="dock" role="list"></div>
+    <p id="hint"></p>
+    <div id="down"><span>All apps</span><svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div>
+  </section>
+
+  <section id="all" class="sheet" hidden>
+    <h2>All apps<span id="allCount"></span></h2>
+    <div id="grid" role="list"></div>
+  </section>
+
+  <section id="picker" hidden>
+    <div id="pickHead"><h2 id="pickGroup"></h2><span id="pickCount"></span></div>
+    <div id="papers" role="list"></div>
+    <p id="pickNote"></p>
+  </section>
+
+  <section id="settings" class="sheet list" hidden>
+    <div class="side"><h2 id="listTitle"></h2><p id="listDesc"></p></div>
+    <div class="wrap"><div id="rows" role="list"></div></div>
+  </section>
+
+  <section id="link" class="sheet list" hidden>
+    <div class="side"><h2 id="linkTitle"></h2><p id="linkDesc"></p></div>
+    <div class="pair"><img id="linkQr" alt=""><div id="linkCode"></div><div id="linkUrl"></div></div>
+  </section>
+
+  <div id="menu" hidden></div>
+  <div id="code" hidden>
+    <div id="codeTitle"></div>
+    <div id="codeDots"><i></i><i></i><i></i><i></i></div>
+    <div id="codeNote"></div>
+  </div>
+  <div id="toast" hidden></div>
+</div>
+
+<script>
+// On a computer the window is rarely the shape of a TV. Show OSaka inside a 16:9 frame there.
+if (!window.OSakaHost && !window.PalmServiceBridge && !window.WebOSServiceBridge && window.top === window.self &&
+    Math.abs(innerWidth / innerHeight - 16 / 9) > 0.06) location.replace("frame.html");
+</script>
+<script src="config.js"></script>
+<script src="js/logos.js"></script>
+<script src="js/qr.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/host.js"></script>
+<script src="js/wallpapers.js"></script>
+<script src="js/shelves.js"></script>
+<script src="js/weather.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

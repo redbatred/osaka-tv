@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OSaka</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+iframe { position: absolute; border: 0; }
+</style>
+</head>
+<body>
+<!-- Only for looking at OSaka on a computer: a TV screen is always 16:9, a browser window is not. -->
+<iframe id="tv" src="index.html"></iframe>
+<script>
+(function () {
+  var tv = document.getElementById("tv");
+  function fit() {
+    var w = Math.min(innerWidth, innerHeight * 16 / 9), h = w * 9 / 16;
+    tv.style.width = w + "px"; tv.style.height = h + "px";
+    tv.style.left = (innerWidth - w) / 2 + "px"; tv.style.top = (innerHeight - h) / 2 + "px";
+  }
+  fit();
+  window.addEventListener("resize", fit);
+  function hold() { tv.contentWindow.focus(); }
+  tv.onload = hold;
+  window.addEventListener("focus", hold);
+  document.addEventListener("click", hold);
+  // Keys pressed before the frame has focus are passed on, so the arrows always work.
+  ["keydown", "keyup"].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      var d = tv.contentDocument;
+      if (d) d.dispatchEvent(new KeyboardEvent(type, { key: e.key, keyCode: e.keyCode, which: e.keyCode, bubbles: true }));
+      e.preventDefault(); hold();
+    });
+  });
+})();
+</script>
+</body>
+</html>

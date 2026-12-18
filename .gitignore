@@ -1,0 +1,19 @@
+# Build output, made by ./install build
+build/
+dist/
+node_modules/
+
+# Per-machine state written by ./install
+.osaka-state.json
+
+# The app-signing key: ./install makes one on first build
+android/osaka.keystore
+*.keystore
+*.jks
+
+# Your own wallpapers: drop them in ui/wallpapers/
+ui/wallpapers/*
+!ui/wallpapers/.gitkeep
+
+.DS_Store
+*.log

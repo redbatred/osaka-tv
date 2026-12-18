@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OSaka panel</title>
+<link rel="stylesheet" href="osaka.css">
+<style>
+/* The quick panel: shown on top of whatever app or film is playing. Only the right side is covered. */
+html, body { background: transparent; }
+#panel {
+  position: fixed; right: 0; top: 0; bottom: 0; width: 46vw;
+  padding: 3.6vw var(--edge) 0 9vw;
+  background: linear-gradient(to left, rgba(9, 9, 11, 0.97) 76%, rgba(9, 9, 11, 0));
+  animation: slide 0.26s var(--ease);
+  overflow: hidden;
+}
+#panel h2 { font-size: 2.4vw; font-weight: 300; letter-spacing: -0.02em; margin-bottom: 1.6vw; }
+#jump > * + * { margin-left: 1vw; }
+#jump { display: flex; margin-bottom: 1.8vw; transition: transform 0.25s var(--ease); }
+#jump .app { width: 9.6vw; }
+#jump .app .face { border-radius: 0.9vw; height: 5.4vw; }
+#jump .app .name { font-size: 0.95vw; margin-top: 0.8vw; }
+#list { position: relative; transition: transform 0.25s var(--ease); }
+#list .glide { border-radius: 0.95vw; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h2 id="title">Quick settings</h2>
+  <div id="jump"></div>
+  <div id="list"></div>
+</div>
+<script src="js/icons.js"></script>
+<script>
+(function () {
+  // On a computer there is no TV behind the page, so stand-in answers are used to look at the design.
+  var H = window.PanelHost || { dock: function () { return JSON.stringify([{ id: "a", name: "Netflix" }, { id: "b", name: "YouTube" }, { id: "c", name: "Stremio" }]); },
+    iconPath: function () { return ""; }, inputs: function () { return '[{"id":"h1","name":"HDMI 1"},{"id":"h2","name":"HDMI 2"}]'; },
+    sleep: function (m) { this._m = m; }, sleepLeft: function () { return this._m || 0; }, go: function () {}, settings: function () {}, launch: function () {}, openInput: function () {}, close: function () {} };
+  var $ = function (id) { return document.getElementById(id); };
+  var dock = [], rows = [], zone = "list", at = { jump: 0, list: 0 }, sub = false;
+  try { dock = JSON.parse(H.dock() || "[]"); } catch (e) {}
+
+  function main() {
+    sub = false; $("title").textContent = "Quick settings"; $("jump").hidden = !dock.length;
+    return [
+      ["Home", function () { H.go("home"); }],
+      ["All apps", function () { H.go("apps"); }],
+      ["Inputs", function () { show(inputs(), "Inputs"); }],
+      ["Sleep timer", nap, napText()],
+      ["Picture", function () { H.settings("picture"); }],
+      ["Sound", function () { H.settings("sound"); }],
+      ["Network", function () { H.settings("network"); }],
+      ["Remotes and Bluetooth", function () { H.settings("bluetooth"); }],
+      ["All TV settings", function () { H.settings("all"); }],
+      ["OSaka look and wallpaper", function () { H.go("settings"); }]
+    ];
+  }
+  // Sleep timer, set without leaving the film: each press moves to the next length.
+  var NAPS = [0, 15, 30, 60, 90, 120], napAt = 0;
+  function napText() { var m = H.sleepLeft ? H.sleepLeft() : 0; return m ? "Off in " + m + " min" : "Off"; }
+  function nap() {
+    napAt = (H.sleepLeft && H.sleepLeft() ? napAt + 1 : 1) % NAPS.length;
+    H.sleep(NAPS[napAt]);
+    var v = $("list").children[at.list + 1].querySelector(".val");
+    if (v) v.textContent = NAPS[napAt] ? "Off in " + NAPS[napAt] + " min" : "Off";
+  }
+  function inputs() {
+    var list = [];
+    try { list = JSON.parse(H.inputs() || "[]"); } catch (e) {}
+    if (!list.length) return [["No inputs found", function () {}]];
+    return list.map(function (i) { return [i.name, function () { H.openInput(i.id); }]; });
+  }
+  function show(list, title) {
+    rows = list; at.list = 0; zone = "list";
+    if (title) { sub = true; $("title").textContent = title; $("jump").hidden = true; }
+    var box = $("list"); box.textContent = "";
+    var gl = document.createElement("div"); gl.className = "glide"; gl.id = "glide"; box.appendChild(gl);
+    rows.forEach(function (r) {
+      var row = document.createElement("div"); row.className = "row";
+      var ic = document.createElement("i"); ic.className = "ic"; ic.innerHTML = Icons.for(r[0]);
+      var lab = document.createElement("span"); lab.className = "lab"; lab.textContent = r[0];
+      row.appendChild(ic); row.appendChild(lab);
+      if (r[2] != null) { var val = document.createElement("span"); val.className = "val"; val.textContent = r[2]; row.appendChild(val); }
+      box.appendChild(row);
+    });
+    paint();
+  }
+  function paint() {
+    var old = document.querySelectorAll(".is-focused");
+    for (var i = 0; i < old.length; i++) old[i].classList.remove("is-focused");
+    var cur = (zone === "jump" ? $("jump").children[at.jump] : $("list").children[at.list + 1]);
+    if (!cur) return;
+    cur.classList.add("is-focused");
+    var g = $("glide");
+    if (zone === "list") {
+      g.style.transform = "translateY(" + cur.offsetTop + "px)"; g.style.height = cur.offsetHeight + "px"; g.style.width = cur.offsetWidth + "px"; g.style.opacity = "1";
+    } else g.style.opacity = "0";
+    if (zone === "jump") $("jump").style.transform = "translateX(" + -Math.max(0, cur.offsetLeft - innerWidth * 0.2) + "px)";
+    else $("list").style.transform = "translateY(" + -Math.max(0, cur.offsetTop - innerHeight * 0.6) + "px)";
+  }
+
+  // Your row of apps, to jump straight to another one without going home first.
+  dock.forEach(function (d) {
+    var t = document.createElement("div"); t.className = "app";
+    var face = document.createElement("div"); face.className = "face";
+    var path = H.iconPath(d.id);
+    if (path) { var img = new Image(); img.src = "file://" + path; img.onerror = function () { face.textContent = d.name.charAt(0); }; face.appendChild(img); }
+    else { var m = document.createElement("span"); m.className = "mono"; m.textContent = d.name.charAt(0); face.appendChild(m); }
+    var name = document.createElement("div"); name.className = "name"; name.textContent = d.name;
+    t.appendChild(face); t.appendChild(name);
+    $("jump").appendChild(t);
+  });
+
+  window.PanelUI = {
+    back: function () { if (sub) show(main()); else H.close(); }
+  };
+  document.addEventListener("keydown", function (e) {
+    var k = e.keyCode;
+    if (k === 38) { if (zone === "list" && at.list === 0 && !sub && dock.length) zone = "jump"; else if (zone === "list") at.list = Math.max(0, at.list - 1); }
+    else if (k === 40) { if (zone === "jump") zone = "list"; else at.list = Math.min(rows.length - 1, at.list + 1); }
+    else if (k === 37) { if (zone === "jump") at.jump = Math.max(0, at.jump - 1); else return window.PanelUI.back(); }
+    else if (k === 39) { if (zone === "jump") at.jump = Math.min(dock.length - 1, at.jump + 1); }
+    else if (k === 13) { if (zone === "jump") H.launch(dock[at.jump].id); else if (rows[at.list]) rows[at.list][1](); return; }
+    else return;
+    e.preventDefault();
+    paint();
+  });
+  show(main());
+})();
+</script>
+</body>
+</html>
